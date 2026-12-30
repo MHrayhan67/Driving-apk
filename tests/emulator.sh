@@ -4,6 +4,7 @@ set -x
 PKG=com.mhrayhan.portugaldriving
 mkdir -p report
 adb install -r build/PortugalDrivingMaster.apk || exit 1
+sleep 90
 adb logcat -c
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1
