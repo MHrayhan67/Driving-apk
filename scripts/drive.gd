@@ -304,6 +304,18 @@ func _build_world() -> void:
 			if off < 0 or (absf(k) > 14 and k < 104):
 				world.tree(Vector3(off, 0, k), 0 if off > 0 else 3)
 	world.countryside()
+	# gardens along the streets: bushes, small trees and low white walls
+	for c in ROADS:
+		for k in range(-112, 113, 8):
+			for side in [-12.5, 12.5]:
+				for at in [Vector2(k, c + side), Vector2(c + side, k)]:
+					if not _garden_allowed(at):
+						continue
+					var p := Vector3(at.x, 0, at.y)
+					if posmod(k, 24) == 0:
+						world.tree(p, 1)
+					else:
+						world.add(world.ball_mesh(0.7, 1.0), p + Vector3(0, 0.4, 0), Color("#4f7d36") if posmod(k, 16) == 0 else Color("#6a9440"))
 
 	world.box(Vector3(PARKING.size.x, 0.1, PARKING.size.y), Vector3(PARKING.get_center().x, -0.04, PARKING.get_center().y), asphalt, World.ASPHALT)
 	for dz in [-2.2, 2.2]:
@@ -317,6 +329,17 @@ func _build_world() -> void:
 		buildings.append(Rect2(BAY.x - 2.1, BAY.y + dz - 0.9, 4.2, 1.8))
 	_parked_cars()
 	world.commit()
+
+func _garden_allowed(p: Vector2) -> bool:
+	if absf(p.x) > 110 or absf(p.y) > 110 or p.length() < 32 or PARKING.grow(4).has_point(p):
+		return false
+	for c in ROADS:
+		if absf(p.x - c) < 11.5 or absf(p.y - c) < 11.5:
+			return false
+	for cr in CROSSINGS:
+		if p.distance_to(cr[0]) < 15:
+			return false
+	return true
 
 func _build_motorway() -> void:
 	var asphalt := Color("#3f4247")
@@ -442,20 +465,20 @@ func _build_car() -> void:
 	cockpit_parts.visible = false
 	car.add_child(cockpit_parts)
 	var trim := _mat(Color("#1b1d21"))
-	_box(cockpit_parts, Vector3(1.75, 0.22, 0.45), Vector3(0, 1.08, -0.85), trim)
+	_box(cockpit_parts, Vector3(1.75, 0.14, 0.4), Vector3(0, 0.98, -0.95), trim)
 	for x in [-0.86, 0.86]:
 		var pillar := _box(cockpit_parts, Vector3(0.08, 0.95, 0.08), Vector3(x, 1.45, -0.7), trim)
 		pillar.rotation.x = 0.45
 	_box(cockpit_parts, Vector3(1.75, 0.08, 0.1), Vector3(0, 1.88, -0.48), trim)
 	cockpit_wheel = Node3D.new()
-	cockpit_wheel.position = Vector3(-0.35, 1.08, -0.55)
+	cockpit_wheel.position = Vector3(-0.35, 0.98, -0.66)
 	cockpit_parts.add_child(cockpit_wheel)
 	var rim := TorusMesh.new()
-	rim.inner_radius = 0.17
-	rim.outer_radius = 0.22
+	rim.inner_radius = 0.13
+	rim.outer_radius = 0.165
 	var ring: MeshInstance3D = world.node(cockpit_wheel, rim, Vector3.ZERO, _mat(Color("#0b0b0c")))
 	ring.rotation.x = PI / 2
-	_box(cockpit_wheel, Vector3(0.36, 0.05, 0.04), Vector3.ZERO, trim)
+	_box(cockpit_wheel, Vector3(0.27, 0.035, 0.03), Vector3.ZERO, trim)
 	camera = Camera3D.new()
 	camera.far = 900
 	add_child(camera)
@@ -1016,7 +1039,7 @@ func _update_camera(delta: float) -> void:
 	var here := Vector3(pos.x, 0, pos.y)
 	if cockpit:
 		var left := Vector3(f.y, 0, -f.x)
-		camera.position = here + Vector3(0, 1.5, 0) + left * 0.35
+		camera.position = here + Vector3(0, 1.72, 0) + left * 0.35
 		camera.rotation = Vector3(-0.07, -heading, 0)
 		camera.fov = 78
 	else:

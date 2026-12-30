@@ -41,7 +41,7 @@ void fragment() {
 		float cloud = smoothstep(0.55, 0.85, noise(uv) * 0.65 + noise(uv * 3.1) * 0.35) * smoothstep(0.02, 0.2, dir.y);
 		day = mix(day, vec3(0.98), cloud * 0.85);
 		vec3 dark = mix(vec3(0.07, 0.1, 0.2), vec3(0.01, 0.02, 0.07), h);
-		dark += vec3(step(0.996, hash(floor(dir.xz * 260.0))) * h);
+		dark += vec3(step(0.997, hash(floor(dir.xz / (dir.y + 0.3) * 190.0))) * h);
 		ALBEDO = mix(day, dark, night);
 	} else {
 		if (style == 1) {
