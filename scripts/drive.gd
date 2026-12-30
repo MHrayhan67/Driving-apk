@@ -3,6 +3,7 @@ extends Node3D
 signal finished(score: int, log: Array, distance: float)
 
 const Hud = preload("res://scripts/hud.gd")
+const WORLD_SHADER = preload("res://scripts/world.gdshader")
 const ROADS := [-120.0, 0.0, 120.0]
 const HALF := 6.0
 const RING_OUT := 22.0
@@ -46,12 +47,12 @@ var clock := 0.0
 var car: Node3D
 var car_roof: Array = []
 var camera: Camera3D
-var lamps: Array = []
 var blinkers: Array = []
 var buildings: Array = []
 var ai: Array = []
 var peds: Array = []
 var light_mats: Array = []
+var materials: Array = []
 var cooldown := {}
 var junction_state := {}
 var ring_signalled := false
@@ -79,14 +80,13 @@ func _ready() -> void:
 	_update_camera(1.0)
 
 # ---------- world ----------
-func _mat(color: Color, glow := false) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.9
-	if glow:
-		m.emission_enabled = true
-		m.emission = color
-		m.emission_energy_multiplier = 1.5
+func _mat(color: Color, glow := false) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = WORLD_SHADER
+	m.set_shader_parameter("color", color)
+	m.set_shader_parameter("glow", 1.0 if glow else 0.0)
+	m.set_shader_parameter("night", 1.0 if mode == "night" else 0.0)
+	materials.append(m)
 	return m
 
 func _box(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> MeshInstance3D:
@@ -144,17 +144,9 @@ func _build_world() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#070b18") if night else Color("#8ecae6")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.35, 0.4, 0.6) if night else Color(0.8, 0.82, 0.85)
-	env.ambient_light_energy = 0.25 if night else 0.6
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(-0.9, 0.6, 0)
-	sun.light_energy = 0.08 if night else 0.9
-	add_child(sun)
-
 	_box(self, Vector3(320, 0.2, 320), Vector3(0, -0.2, 0), _mat(Color("#5a8f3c")))
 	var asphalt := _mat(Color("#3a3d42"))
 	var paint := _mat(Color("#e8e8e8"))
@@ -254,8 +246,6 @@ func _make_car(color: Color) -> Node3D:
 	var n := Node3D.new()
 	add_child(n)
 	var paint := _mat(color)
-	paint.roughness = 0.3
-	paint.metallic = 0.3
 	var dark := _mat(Color(0.05, 0.05, 0.06))
 	_box(n, Vector3(1.8, 0.6, 4.2), Vector3(0, 0.65, 0), paint)
 	var cabin := _box(n, Vector3(1.66, 0.55, 2.1), Vector3(0, 1.22, 0.25), _mat(Color("#27445c")))
@@ -273,16 +263,6 @@ func _make_car(color: Color) -> Node3D:
 func _build_car() -> void:
 	car = _make_car(Color("#d62828"))
 	car_roof = car.get_meta("roof")
-	for x in [-0.6, 0.6]:
-		var s := SpotLight3D.new()
-		s.position = Vector3(x, 0.8, -2.2)
-		s.rotation.x = -0.08
-		s.spot_range = 35
-		s.spot_angle = 28
-		s.light_energy = 5
-		s.visible = false
-		car.add_child(s)
-		lamps.append(s)
 	for x in [-0.85, 0.85]:
 		var group: Array = []
 		for z in [-2.1, 2.1]:
@@ -435,8 +415,6 @@ func toggle(what: String) -> void:
 			indicator = 0
 		"lights":
 			lights = not lights
-			for l in lamps:
-				l.visible = lights
 		"engine":
 			if absf(speed) < 0.3:
 				engine = not engine
@@ -656,9 +634,13 @@ func _update_visuals(delta: float) -> void:
 		var colors := [Color.RED, Color.ORANGE, Color.GREEN]
 		for k in 3:
 			var on := state == k
-			var m: StandardMaterial3D = entry[0][k]
-			m.albedo_color = colors[k] if on else Color(0.15, 0.15, 0.15)
-			m.emission = m.albedo_color if on else Color.BLACK
+			entry[0][k].set_shader_parameter("color", colors[k] if on else Color(0.15, 0.15, 0.15))
+	if mode == "night":
+		var f := forward()
+		var nose := pos + f * 1.5
+		for m in materials:
+			m.set_shader_parameter("head", Vector4(nose.x, nose.y, f.x, f.y))
+			m.set_shader_parameter("lamps", 1.0 if lights else 0.0)
 	_update_camera(delta)
 
 func _update_camera(delta: float) -> void:

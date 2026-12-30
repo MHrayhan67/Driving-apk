@@ -10,7 +10,7 @@ Android driving practice game (Godot 4.3). Version 0.1.
 ## What is in 0.1
 - Driving in one small town: roundabout, traffic lights, crossings, pedestrians, traffic, parking bay, day and night, two cameras.
 - Penalties with Portuguese, English and Bangla explanations.
-- Theory practice and timed exam: 26 **unofficial** questions. These are not IMT exam questions.
+- Theory practice and timed exam: 25 **unofficial** questions. These are not IMT exam questions.
 
 ## Not yet included
 Motorway driving, rain, hill or rural scenery, engine sound, sign-obedience checks (STOP, give way) in the 3D town.
