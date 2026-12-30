@@ -1,0 +1,22 @@
+#!/bin/bash
+# Installs the APK on the CI emulator, opens the menu and a driving session, and checks the logs.
+set -x
+PKG=com.mhrayhan.portugaldriving
+mkdir -p report
+adb install -r build/PortugalDrivingMaster.apk || exit 1
+adb logcat -c
+adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1
+sleep 45
+adb exec-out screencap -p > report/1-menu.png
+size=$(python3 -c "import struct;d=open('report/1-menu.png','rb').read(24);print(*struct.unpack('>II',d[16:24]))")
+read W H <<< "$size"
+# second menu button: intermediate driving
+adb shell input tap $((W * 3 / 4)) $((H * 185 / 720))
+sleep 30
+adb exec-out screencap -p > report/2-driving.png
+adb logcat -d > report/logcat.txt
+{
+  echo "Android $(adb shell getprop ro.build.version.release) (API $(adb shell getprop ro.build.version.sdk)), $(adb shell getprop ro.product.model), screen ${W}x${H}"
+} > report/device.txt
+adb shell pidof $PKG || { echo "APP NOT RUNNING"; exit 1; }
+if grep -E "FATAL EXCEPTION|SCRIPT ERROR|Fatal signal" report/logcat.txt; then exit 1; fi

@@ -1,0 +1,83 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GODOT: 4.3-stable
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Get Godot and font
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/$GODOT
+          curl -fsSL -o godot.zip $base/Godot_v${GODOT}_linux.x86_64.zip
+          curl -fsSL -o tpl.tpz $base/Godot_v${GODOT}_export_templates.tpz
+          unzip -q godot.zip && sudo mv Godot_v${GODOT}_linux.x86_64 /usr/local/bin/godot
+          dir=$HOME/.local/share/godot/export_templates/4.3.stable
+          mkdir -p $dir && unzip -q tpl.tpz -d tpl && mv tpl/templates/* $dir/
+          rm -rf godot.zip tpl tpl.tpz
+          curl -fsSL -o fonts/NotoSansBengali.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansbengali/NotoSansBengali%5Bwdth%2Cwght%5D.ttf"
+      - name: Signing key (kept between builds so updates install over the old app)
+        uses: actions/cache@v4
+        with: { path: ci.keystore, key: signing-key-v1 }
+      - name: Configure
+        run: |
+          [ -f ci.keystore ] || keytool -genkeypair -keystore ci.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Android Debug"
+          mkdir -p $HOME/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > $HOME/.config/godot/editor_settings-4.3.tres
+      - name: Import and test game logic
+        run: |
+          godot --headless --path . --import
+          set -o pipefail
+          timeout 300 godot --headless --fixed-fps 60 --path . -- --smoke 2>&1 | tee smoke.log
+          grep -q "SMOKE PASSED" smoke.log
+          ! grep -E "SCRIPT ERROR|Parse Error" smoke.log
+      - name: Export APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/ci.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -p build
+          godot --headless --path . --export-debug Android build/PortugalDrivingMaster.apk
+          test -s build/PortugalDrivingMaster.apk
+          $(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner verify --verbose build/PortugalDrivingMaster.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: build/PortugalDrivingMaster.apk }
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: build }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash tests/emulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: report, path: report }
+  release:
+    needs: [build, emulator]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: build }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create build-${{ github.run_number }} build/PortugalDrivingMaster.apk --repo ${{ github.repository }} --title "Build ${{ github.run_number }}" --notes "Passed logic tests and emulator install/launch check."
