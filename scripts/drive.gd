@@ -826,7 +826,7 @@ func _check_rules(old: Vector2, delta: float) -> void:
 		ring_signalled = false
 		var mine := atan2(-pos.y, pos.x)
 		for c in ai:
-			if c.ring:
+			if c.pos.length() < 18.0:
 				var gap := wrapf(mine - atan2(-c.pos.y, c.pos.x), 0.0, TAU)
 				if gap < 1.3:
 					penalty("yield", -15, "Give way to traffic already on the roundabout.", "রাউন্ডঅ্যাবাউটের ভিতরের গাড়িকে আগে যেতে দিন।")
