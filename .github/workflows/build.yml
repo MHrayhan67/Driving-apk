@@ -22,6 +22,7 @@ jobs:
           dir=$HOME/.local/share/godot/export_templates/4.3.stable
           mkdir -p $dir && unzip -q tpl.tpz -d tpl && mv tpl/templates/* $dir/
           rm -rf godot.zip tpl tpl.tpz
+          mkdir -p fonts
           curl -fsSL -o fonts/NotoSansBengali.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansbengali/NotoSansBengali%5Bwdth%2Cwght%5D.ttf"
       - name: Signing key (kept between builds so updates install over the old app)
         uses: actions/cache@v4
