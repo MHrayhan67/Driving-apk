@@ -51,6 +51,7 @@ func buttons() -> Dictionary:
 		"lights": Rect2(w - 306, 16, 90, 64),
 		"horn": Rect2(w - 406, 16, 90, 64),
 		"engine": Rect2(w - 506, 16, 90, 64),
+		"belt": Rect2(750, h - 100, 90, 84),
 		"steering": Rect2(w - 636, 16, 120, 64),
 	}
 	if tilting():
@@ -85,8 +86,8 @@ func _press(key: String) -> void:
 		"P", "R", "N", "D": drive.set_gear(key)
 		"left": drive.set_indicator(-1)
 		"right": drive.set_indicator(1)
-		"hazard", "lights", "engine", "camera", "handbrake": drive.toggle(key)
-		"horn": drive.sounds.play("horn")
+		"hazard", "lights", "engine", "camera", "handbrake", "belt": drive.toggle(key)
+		"horn": drive.horn()
 		"end": drive.finish.call_deferred()
 		"steering": drive.settings["tilt"] = not drive.settings.get("tilt", true)
 		"centre":
@@ -125,6 +126,7 @@ func _draw() -> void:
 	_button(b.handbrake, "(P) H", Color(0.8, 0.1, 0.1, 0.85) if drive.handbrake else off)
 	_button(b.left, "◀", Color(0.1, 0.7, 0.2, 0.9) if blink and (drive.indicator == -1 or drive.hazard) else off, 36)
 	_button(b.right, "▶", Color(0.1, 0.7, 0.2, 0.9) if blink and (drive.indicator == 1 or drive.hazard) else off, 36)
+	_button(b.belt, "BELT", Color(0.1, 0.6, 0.25, 0.9) if drive.belt else Color(0.8, 0.45, 0.0, 0.9))
 	_button(b.hazard, "▲!", Color(0.8, 0.1, 0.1, 0.9) if drive.hazard else off, 30)
 	_button(b.lights, "LIGHT", Color(0.1, 0.35, 0.8, 0.9) if drive.lights else off)
 	_button(b.horn, "HORN", off)
@@ -152,7 +154,7 @@ func _draw() -> void:
 	draw_circle(Vector2(210, 66), 31, Color.WHITE)
 	_text(Vector2(170, 77), str(drive.speed_limit()), 30, Color.BLACK, 80, HORIZONTAL_ALIGNMENT_CENTER)
 	_text(Vector2(275, 82), drive.gear, 56, Color("#ffd166"))
-	_text(Vector2(30, 142), "Score %d    %.2f km" % [drive.score, drive.distance / 1000.0], 22)
+	_text(Vector2(30, 142), "Points %d    %.2f km" % [drive.score, drive.distance / 1000.0], 22)
 	_text(Vector2(30, 172), "Fuel %d%%  Engine %s  Light %s" % [int(drive.fuel), "ON" if drive.engine else "OFF", "ON" if drive.lights else "OFF"], 19)
 
 	if message_time > 0:

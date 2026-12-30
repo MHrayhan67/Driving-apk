@@ -58,6 +58,34 @@ const WHY := [
 "Place the triangle at least 30 m behind the car and wear a reflective vest.",
 "Everyone in a seat fitted with a belt must wear it.",
 ]
+# Bangla translation of each question, in the same order as Q.
+const BNQ := [
+"লোকালয়ের ভিতরে প্রাইভেট গাড়ির সাধারণ গতিসীমা কত?",
+"ট্রেলার ছাড়া গাড়ির জন্য মোটরওয়ের সাধারণ গতিসীমা কত?",
+"লোকালয়ের বাইরে সাধারণ রাস্তায় গতিসীমা কত?",
+"মোটরওয়েতে সর্বনিম্ন গতি কত?",
+"মোটরওয়েতে কি রিভার্স করা যায়?",
+"সাধারণ চালক রক্তে কত অ্যালকোহল থাকলে প্রভাবিত ধরা হয়?",
+"নতুন (প্রবেশনারি) চালকের অ্যালকোহল সীমা কত?",
+"১.২ গ্রাম/লিটার বা বেশি নিয়ে গাড়ি চালানো কী?",
+"সাইনবিহীন মোড়ে কোন দিকের গাড়িকে আগে যেতে দেবেন?",
+"এই সাইন আপনাকে কী করতে বলে?",
+"এই সাইনের অর্থ কী?",
+"এই সাইন কী বোঝায়?",
+"এই সাইন কী নিষেধ করে?",
+"এই সাইন কী বোঝায়?",
+"রাউন্ডঅ্যাবাউটে ঢোকার সময় কী করবেন?",
+"রাউন্ডঅ্যাবাউটে কখন ডান ইন্ডিকেটর দেবেন?",
+"তৃতীয় এক্সিট দিয়ে বের হতে হলে কী এড়াবেন?",
+"পথচারী পারাপারের আগে কত মিটারের মধ্যে থামা নিষেধ?",
+"রাউন্ডঅ্যাবাউটে কি থামা যায়?",
+"সাধারণত কোন দিক দিয়ে ওভারটেক করা হয়?",
+"পথচারী পারাপারের ঠিক আগে কি ওভারটেক করা যায়?",
+"পথচারী পার হচ্ছে এমন ক্রসিংয়ের কাছে গেলে কী করবেন?",
+"গাড়ির টায়ারের খাঁজ কমপক্ষে কত গভীর হতে হবে?",
+"সতর্কতা ত্রিভুজ গাড়ির অন্তত কত পেছনে রাখবেন?",
+"সিট বেল্ট কখন বাধ্যতামূলক?",
+]
 const TOPICS := {"Velocidade": "Speed", "Autoestrada": "Motorway", "Álcool": "Alcohol", "Prioridade": "Priority", "Sinais": "Road signs", "Rotundas": "Roundabouts", "Estacionamento": "Parking", "Ultrapassagem": "Overtaking", "Peões": "Pedestrians", "Segurança": "Safety"}
 
 var app
@@ -132,6 +160,7 @@ func _question() -> void:
 		sign_view.custom_minimum_size = Vector2(0, 130)
 		box.add_child(sign_view)
 	app.label(box, q[3], 30)
+	app.label(box, BNQ[Q.find(q)], 26, Color("#ffd166"))
 	app.label(box, "PT: " + q[2], 20, Color("#9fb3c8"))
 	var order: Array = range(q[4].size())
 	order.shuffle()
@@ -194,7 +223,7 @@ func _finish() -> void:
 	if not areas.is_empty():
 		app.label(box, "To improve: " + ", ".join(areas), 26, Color("#ffd166"))
 	for q in wrong:
-		app.label(box, "%s\n✔ %s\n%s\n%s" % [q[3], q[4][q[5]][1], WHY[Q.find(q)], q[6]], 22)
+		app.label(box, "%s\n%s\n✔ %s\n%s\n%s" % [q[3], BNQ[Q.find(q)], q[4][q[5]][1], WHY[Q.find(q)], q[6]], 22)
 
 func self_test() -> void:
 	if not exam:

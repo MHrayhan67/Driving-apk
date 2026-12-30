@@ -1,6 +1,7 @@
 extends Node3D
 
 signal finished(score: int, log: Array, distance: float)
+signal points_changed(points: int)
 
 const Hud = preload("res://scripts/hud.gd")
 const World = preload("res://scripts/world.gd")
@@ -12,7 +13,7 @@ const RING_IN := 9.0
 const JUNCTIONS := [
 	[Vector2(0, 120), [Vector2(1, 0), Vector2(-1, 0), Vector2(0, -1)]],
 	[Vector2(0, -120), [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1)]],
-	[Vector2(120, 0), [Vector2(0, 1), Vector2(0, -1), Vector2(-1, 0)]],
+	[Vector2(120, 0), [Vector2(0, 1), Vector2(0, -1), Vector2(-1, 0), Vector2(1, 0)]],
 	[Vector2(-120, 0), [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0)]],
 ]
 # [position, road axis]
@@ -42,6 +43,13 @@ var cockpit := false
 var fuel := 100.0
 var distance := 0.0
 var score := 100
+var belt := false
+var game_over := false
+var stop_done := false
+var halt_time := 0.0
+var slow_time := 0.0
+var left_lane_time := 0.0
+var was_on_motorway_lane := false
 var log_entries: Array = []
 var clock := 0.0
 
@@ -73,6 +81,7 @@ var parked := false
 var dark_time := 0.0
 
 func _ready() -> void:
+	score = int(settings.get("points", 100))
 	_build_world()
 	_build_car()
 	_build_traffic()
@@ -81,6 +90,9 @@ func _ready() -> void:
 	add_child(sounds)
 	if mode == "parking":
 		pos = Vector2(3, 70)
+	elif mode == "motorway":
+		pos = Vector2(134, 3)
+		heading = PI / 2
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = Hud.new()
@@ -130,6 +142,10 @@ func _sign(at: Vector2, d: Vector2, kind: String) -> void:
 		world.node(face, world.taper_mesh(1.0, 0.04, 0.02, 0.04, 0.9), Vector3(0, -0.45, 0.06), _mat(Color.WHITE))
 		_box(face, Vector3(0.14, 0.34, 0.02), Vector3(0, -0.14, 0.1), _mat(Color.BLACK))
 		_box(face, Vector3(0.16, 0.16, 0.02), Vector3(0, 0.12, 0.1), _mat(Color.BLACK))
+	elif kind == "stop":
+		var plate: MeshInstance3D = world.node(face, world.cyl_mesh(0.85, 0.85, 0.08, 8), Vector3.ZERO, _mat(Color("#c8102e")))
+		plate.rotation = Vector3(PI / 2, PI / 8, 0)
+		_text("STOP", base + Vector3(0, 2.8, 0) + front * 0.1, 56, Color.WHITE, yaw)
 	elif kind == "roundabout":
 		var disc := _cyl(face, 0.75, 0.08, Vector3.ZERO, _mat(Color("#1d4ed8")))
 		disc.rotation.x = PI / 2
@@ -183,7 +199,7 @@ func _build_world() -> void:
 					var at: Vector2 = axis * k + Vector2(axis.y, axis.x) * (c + side * 7.6)
 					if not _pavement_allowed(at):
 						continue
-					var along := axis.x != 0
+					var along: bool = axis.x != 0
 					var p := Vector3(at.x, 0.0, at.y)
 					world.box(Vector3(3.02, 0.16, 3.0) if along else Vector3(3.0, 0.16, 3.02), p, cobble, World.COBBLE)
 					var edge := Vector3(0, 0, -side * 1.6) if along else Vector3(-side * 1.6, 0, 0)
@@ -264,6 +280,7 @@ func _build_world() -> void:
 	_board(Vector2(-9.5, -90), Vector2(0, 1), "Lisboa \u2192", Color("#046a38"))
 	_board(Vector2(90, 9.5), Vector2(1, 0), "Porto \u2191", Color("#046a38"))
 
+	_build_motorway()
 	for x in [-85.0, -40.0, 40.0, 85.0]:
 		for z in [-85.0, -40.0, 40.0, 85.0]:
 			world.block(x, z)
@@ -284,7 +301,8 @@ func _build_world() -> void:
 	for k in range(-110, 111, 11):
 		for off in [-134.0, 134.0]:
 			world.tree(Vector3(k, 0, off), 2 if off > 0 else 0)
-			world.tree(Vector3(off, 0, k), 0 if off > 0 else 3)
+			if off < 0 or (absf(k) > 14 and k < 104):
+				world.tree(Vector3(off, 0, k), 0 if off > 0 else 3)
 	world.countryside()
 
 	world.box(Vector3(PARKING.size.x, 0.1, PARKING.size.y), Vector3(PARKING.get_center().x, -0.04, PARKING.get_center().y), asphalt, World.ASPHALT)
@@ -297,7 +315,55 @@ func _build_world() -> void:
 		other.position = Vector3(BAY.x, 0, BAY.y + dz)
 		other.rotation.y = -PI / 2
 		buildings.append(Rect2(BAY.x - 2.1, BAY.y + dz - 0.9, 4.2, 1.8))
+	_parked_cars()
 	world.commit()
+
+func _build_motorway() -> void:
+	var asphalt := Color("#3f4247")
+	var paint := Color("#eeeeea")
+	for i in [-1, 1]:  # link road and exit road
+		var z := 0.0 if i < 0 else 120.0
+		world.box(Vector3(40, 0.1, 12), Vector3(146, -0.055, z), Color("#46494f"), World.ASPHALT)
+		for k in range(132, 160, 6):
+			world.box(Vector3(3, 0.02, 0.15), Vector3(k, 0.01, z), paint)
+	world.box(Vector3(9, 0.1, 480), Vector3(172.5, -0.054, 0), asphalt, World.ASPHALT)
+	world.box(Vector3(9, 0.1, 480), Vector3(182.5, -0.054, 0), asphalt, World.ASPHALT)
+	world.box(Vector3(7, 0.1, 135), Vector3(164.6, -0.052, 59.5), asphalt, World.ASPHALT)
+	for x in [168.2, 176.3, 178.7, 186.8]:
+		for k in range(-234, 235, 12):
+			if x == 168.2 and k > -8 and k < 127:
+				continue
+			world.box(Vector3(0.2, 0.02, 12), Vector3(x, 0.012, k), paint)
+	for k in range(-234, 235, 8):
+		world.box(Vector3(0.18, 0.02, 3), Vector3(172.2, 0.012, k), paint)
+		world.box(Vector3(0.18, 0.02, 3), Vector3(182.8, 0.012, k), paint)
+		world.box(Vector3(0.7, 0.8, 8.05), Vector3(177.5, 0.4, k), Color("#b9bcc0"))
+	for k in range(-4, 126, 5):
+		world.box(Vector3(0.35, 0.02, 2.6), Vector3(168.1, 0.013, k), paint)
+	for k in range(-230, 231, 6):
+		world.box(Vector3(0.15, 0.7, 6.02), Vector3(188.4, 0.55, k), Color("#8f959b"))
+	# blue motorway boards
+	_board(Vector2(150, 9.5), Vector2(1, 0), "A1  Lisboa \u2192", Color("#1351a8"))
+	_board(Vector2(159, 62), Vector2(0, 1), "Sa\u00edda  Centro", Color("#1351a8"))
+	_sign(Vector2(159.5, 16), Vector2(0, 1), "120")
+	_sign(Vector2(147, 127.4), Vector2(-1, 0), "stop")
+	world.box(Vector3(0.4, 0.02, 6), Vector3(134, 0.016, 117), paint)
+
+func _parked_cars() -> void:
+	var colors := [Color("#f1f1f1"), Color("#343a40"), Color("#1d4ed8"), Color("#8d99a6"), Color("#7a1f1f")]
+	var n := 0
+	for k in [-96.0, -78.0, -52.0, -34.0, 34.0, 52.0, 78.0, 96.0]:
+		for spot in [Vector2(k, 131.0), Vector2(k, -131.0), Vector2(-131.0, k), Vector2(10.6, k)]:
+			if PARKING.grow(4).has_point(spot) or n % 3 == 2:
+				n += 1
+				continue
+			var car_node := _traffic_car(colors[n % colors.size()])
+			car_node.position = Vector3(spot.x, 0, spot.y)
+			var along_x: bool = absf(spot.y) > 130
+			car_node.rotation.y = PI / 2 if along_x else 0.0
+			var half := Vector2(2.1, 0.9) if along_x else Vector2(0.9, 2.1)
+			buildings.append(Rect2(spot - half, half * 2))
+			n += 1
 
 func _pavement_allowed(p: Vector2) -> bool:
 	if absf(p.x) > 129 or absf(p.y) > 129 or p.length() < RING_OUT + 2 or PARKING.grow(2.5).has_point(p):
@@ -306,6 +372,32 @@ func _pavement_allowed(p: Vector2) -> bool:
 		if absf(p.x - c) < 7.4 or absf(p.y - c) < 7.4:
 			return false
 	return true
+
+var car_meshes := {}
+
+# Traffic cars are merged into one mesh per colour, so that many of them stay cheap to draw.
+func _traffic_car(color: Color) -> Node3D:
+	var key := color.to_html()
+	if not car_meshes.has(key):
+		var model := _make_car(color)
+		var batches := {}
+		for part in model.get_children():
+			var m: ShaderMaterial = part.material_override
+			var k := "%s%s" % [m.get_shader_parameter("color"), m.get_shader_parameter("glow")]
+			if not batches.has(k):
+				batches[k] = [SurfaceTool.new(), m]
+			batches[k][0].append_from(part.mesh, 0, part.transform)
+		var mesh := ArrayMesh.new()
+		for k in batches:
+			batches[k][0].commit(mesh)
+			mesh.surface_set_material(mesh.get_surface_count() - 1, batches[k][1])
+		car_meshes[key] = mesh
+		remove_child(model)
+		model.free()
+	var n := MeshInstance3D.new()
+	n.mesh = car_meshes[key]
+	add_child(n)
+	return n
 
 func _make_car(color: Color) -> Node3D:
 	var n := Node3D.new()
@@ -370,30 +462,50 @@ func _build_car() -> void:
 	camera.current = true
 
 # ---------- traffic ----------
+func _arc(from: float, to: float, radius: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in 17:
+		var a := lerpf(from, to, i / 16.0)
+		out.append(Vector2(cos(a), -sin(a)) * radius)
+	return out
+
 func _build_traffic() -> void:
-	var loops := []
-	if mode != "beginner" and mode != "parking":
-		var outer := PackedVector2Array([Vector2(-123, 123), Vector2(123, 123), Vector2(123, -123), Vector2(-123, -123)])
-		var inner := PackedVector2Array([Vector2(-117, 117), Vector2(-117, -117), Vector2(117, -117), Vector2(117, 117)])
-		var ring := PackedVector2Array()
-		for i in 48:
-			var a := i * TAU / 48
-			ring.append(Vector2(cos(a), -sin(a)) * 15.5)
-		for f in [0.1, 0.45, 0.8]:
-			loops.append([outer, f, false])
-		for f in [0.25, 0.7]:
-			loops.append([inner, f, false])
-		for f in [0.0, 0.5]:
-			loops.append([ring, f, true])
-	var colors := [Color("#1d4ed8"), Color("#f1f1f1"), Color("#2a9d8f"), Color("#ffb703"), Color("#343a40"), Color("#7b2cbf"), Color("#80b918")]
-	for i in loops.size():
-		var pts: PackedVector2Array = loops[i][0]
+	var outer := PackedVector2Array([Vector2(-123, 123), Vector2(123, 123), Vector2(123, -123), Vector2(-123, -123)])
+	var inner := PackedVector2Array([Vector2(-117, 117), Vector2(-117, -117), Vector2(117, -117), Vector2(117, 117)])
+	var ring := _arc(0, TAU * 15.0 / 16.0, 15.5)
+	# two routes that cross the roundabout
+	var south := PackedVector2Array([Vector2(3, 117), Vector2(3, 24)])
+	south.append_array(_arc(-PI / 2 + 0.25, PI - 0.25, 15.5))
+	south.append_array(PackedVector2Array([Vector2(-24, -3), Vector2(-117, -3), Vector2(-117, -117), Vector2(117, -117), Vector2(117, 117)]))
+	var north := PackedVector2Array([Vector2(-3, -117), Vector2(-3, -24)])
+	north.append_array(_arc(PI / 2 + 0.25, TAU - 0.25, 15.5))
+	north.append_array(PackedVector2Array([Vector2(24, 3), Vector2(117, 3), Vector2(117, 117), Vector2(-117, 117), Vector2(-117, -117)]))
+	var quiet := mode == "beginner" or mode == "parking"
+	var routes := []  # [path, how many, speed in m/s, is a loop]
+	routes.append([outer, 2 if quiet else 5, 9.0, true])
+	routes.append([inner, 1 if quiet else 3, 8.0, true])
+	routes.append([south, 1 if quiet else 3, 8.0, true])
+	routes.append([north, 1 if quiet else 3, 8.0, true])
+	routes.append([ring, 0 if quiet else 1, 7.0, true])
+	# motorway: two lanes each way
+	routes.append([PackedVector2Array([Vector2(170, -240), Vector2(170, 240)]), 4, 22.0, false])
+	routes.append([PackedVector2Array([Vector2(174, -240), Vector2(174, 240)]), 2, 29.0, false])
+	routes.append([PackedVector2Array([Vector2(181, 240), Vector2(181, -240)]), 2, 29.0, false])
+	routes.append([PackedVector2Array([Vector2(185, 240), Vector2(185, -240)]), 3, 22.0, false])
+	var colors := [Color("#1d4ed8"), Color("#f1f1f1"), Color("#2a9d8f"), Color("#ffb703"), Color("#343a40"), Color("#7b2cbf"), Color("#c9ced3")]
+	var number := 0
+	for r in routes.size():
+		var pts: PackedVector2Array = routes[r][0]
+		var loop: bool = routes[r][3]
 		var total := 0.0
-		for k in pts.size():
+		for k in (pts.size() if loop else pts.size() - 1):
 			total += pts[k].distance_to(pts[(k + 1) % pts.size()])
-		var c := {"path": pts, "len": total, "s": total * loops[i][1], "ring": loops[i][2], "v": 8.0, "pos": Vector2.ZERO, "dir": Vector2.RIGHT, "node": _make_car(colors[i % colors.size()])}
-		_place(c)
-		ai.append(c)
+		for n in routes[r][1]:
+			var start := total * fmod((n + 0.15 + 0.19 * r) / routes[r][1], 1.0)
+			var c := {"path": pts, "loop": loop, "len": total, "s": start, "cruise": routes[r][2], "v": routes[r][2], "stuck": 0.0, "pos": Vector2.ZERO, "dir": Vector2.RIGHT, "node": _traffic_car(colors[number % colors.size()])}
+			_place(c)
+			ai.append(c)
+			number += 1
 	for i in CROSSINGS.size():
 		var n := Node3D.new()
 		add_child(n)
@@ -407,7 +519,7 @@ func _build_traffic() -> void:
 func _place(c: Dictionary) -> void:
 	var s: float = fposmod(c.s, c.len)
 	var pts: PackedVector2Array = c.path
-	for k in pts.size():
+	for k in (pts.size() if c.loop else pts.size() - 1):
 		var a := pts[k]
 		var b := pts[(k + 1) % pts.size()]
 		var d := a.distance_to(b)
@@ -432,19 +544,30 @@ func light_state(axis: String) -> int:
 	return 0
 
 func _blocked(c: Dictionary) -> bool:
+	var reach: float = 9.0 if c.cruise < 15 else 24.0
 	var obstacles: Array = [pos]
-	for o in ai:
-		if not is_same(o, c):
-			obstacles.append(o.pos)
+	# a car that has been stuck for a long time creeps past other traffic, to avoid gridlock
+	if c.stuck < 8.0:
+		for o in ai:
+			if not is_same(o, c):
+				obstacles.append(o.pos)
 	for p in peds:
 		if p.state == "crossing":
 			obstacles.append(p.pos)
 	for o in obstacles:
 		var rel: Vector2 = o - c.pos
 		var ahead := rel.dot(c.dir)
-		if ahead > 0.5 and ahead < 9.0 and absf(rel.cross(c.dir)) < 2.4:
+		if ahead > 0.5 and ahead < reach and absf(rel.cross(c.dir)) < 2.4:
 			return true
-	if not c.ring:
+	if c.cruise > 15:
+		return false
+	var radius: float = c.pos.length()
+	if radius > 21.0 and radius < 28.0 and c.dir.dot(-c.pos.normalized()) > 0.7 and c.stuck < 8.0:
+		var mine := atan2(-c.pos.y, c.pos.x)
+		for o in ai:
+			if o.pos.length() < 18.0 and wrapf(mine - atan2(-o.pos.y, o.pos.x), 0.0, TAU) < 1.3:
+				return true
+	if radius > 20.0:
 		for j in JUNCTIONS:
 			for arm in j[1]:
 				if c.dir.dot(-arm) < 0.9:
@@ -457,8 +580,10 @@ func _blocked(c: Dictionary) -> bool:
 
 func _step_traffic(delta: float) -> void:
 	for c in ai:
-		var target := 0.0 if _blocked(c) else 8.0
-		c.v = move_toward(c.v, target, delta * (20.0 if target == 0.0 else 3.0))
+		var blocked := _blocked(c)
+		c.stuck = c.stuck + delta if blocked and c.v < 0.5 else (0.0 if c.stuck < 8.0 or c.stuck > 11.0 else c.stuck + delta)
+		var target: float = 0.0 if blocked else c.cruise
+		c.v = move_toward(c.v, target, delta * (24.0 if blocked else 3.0))
 		c.s += c.v * delta
 		_place(c)
 	for p in peds:
@@ -524,24 +649,37 @@ func toggle(what: String) -> void:
 			cockpit_parts.visible = cockpit
 		"handbrake":
 			handbrake = not handbrake
+		"belt":
+			belt = not belt
+			sounds.play("clunk")
+
+func on_motorway() -> bool:
+	return pos.x > 168.0 and pos.x < 177.0
 
 func speed_limit() -> int:
+	if pos.x > 161.0:
+		return 120
 	if absf(pos.y + 120) < 8 and absf(pos.x) < 112:
 		return 90
 	if absf(pos.x) < 8 and pos.y > RING_OUT and pos.y < 112:
 		return 30
 	return 50
 
-func penalty(key: String, points: int, en: String, bn: String, wait := 4.0) -> void:
-	if cooldown.get(key, -100.0) > clock:
+# Every mistake costs one point. At zero the game is over and a new one starts with 100.
+func penalty(key: String, _weight: int, en: String, bn: String, wait := 4.0) -> void:
+	if game_over or cooldown.get(key, -100.0) > clock:
 		return
 	cooldown[key] = clock + wait
-	score = clampi(score + points, 0, 100)
-	log_entries.append({"key": key, "points": points, "en": en, "bn": bn})
+	score = maxi(score - 1, 0)
+	points_changed.emit(score)
+	log_entries.append({"key": key, "points": -1, "en": en, "bn": bn})
 	sounds.play("crash" if key in ["hit", "ped_hit"] else "penalty")
 	if key in ["hit", "ped_hit"]:
 		buzz(350)
-	hud.flash("%+d  %s\n%s" % [points, en, bn])
+	hud.flash("-1  %s\n%s" % [en, bn])
+	if score == 0:
+		game_over = true
+		finish.call_deferred()
 
 func buzz(ms: int) -> void:
 	if settings.get("vibrate", true):
@@ -560,6 +698,10 @@ func _junction_distance(p: Vector2) -> float:
 func on_road(p: Vector2) -> bool:
 	if PARKING.has_point(p) or p.length() <= RING_OUT:
 		return true
+	if p.x >= 161.0 and p.x <= 177.0 and (absf(p.y) <= 240 and p.x >= 168.0 or p.y >= -8.0 and p.y <= 127.0):
+		return true
+	if p.x >= 120.0 and p.x <= 168.0 and (absf(p.y) <= HALF + 0.6 or absf(p.y - 120.0) <= HALF + 0.6):
+		return true
 	for c in ROADS:
 		if absf(p.y - c) <= HALF + 0.6 and absf(p.x) <= 127:
 			return true
@@ -576,6 +718,8 @@ func _circle_hits(p: Vector2) -> String:
 			if c.distance_to(near) < 0.9:
 				return "wall"
 		if c.length() < RING_IN + 0.8:
+			return "wall"
+		if c.x > 176.4 and c.x < 178.6:
 			return "wall"
 		for o in ai:
 			for k in [1.25, -1.25]:
@@ -606,7 +750,12 @@ func _physics_process(delta: float) -> void:
 	var old_heading := heading
 	heading = wrapf(heading + speed / 2.7 * tan(steer) * delta / (1.0 + absf(speed) / 18.0), -PI, PI)
 	pos += forward() * speed * delta
-	pos = pos.clamp(Vector2(-140, -140), Vector2(140, 140))
+	pos.x = clampf(pos.x, -140.0, 188.0)
+	if pos.x < 160.0:
+		pos.y = clampf(pos.y, -140.0, 140.0)
+	elif absf(pos.y) > 225.0:
+		pos.y = -signf(pos.y) * 215.0
+		hud.flash("The motorway practice section repeats.\nঅনুশীলনের মোটরওয়ে অংশ আবার শুরু হলো।")
 	var hit := _circle_hits(pos)
 	if hit != "":
 		if absf(speed) > 0.5:
@@ -710,6 +859,7 @@ func _check_rules(old: Vector2, delta: float) -> void:
 	off_road = off
 
 	_warn_lane(delta, vel)
+	_extra_rules(old, delta, vel)
 
 	for p in peds:
 		if p.state == "idle":
@@ -730,6 +880,75 @@ func _check_rules(old: Vector2, delta: float) -> void:
 		sounds.play("success")
 		hud.flash("Parked correctly!\nসঠিকভাবে পার্ক করেছেন।")
 
+func _car_near(radius: float) -> bool:
+	for c in ai:
+		if pos.distance_to(c.pos) < radius:
+			return true
+	for p in peds:
+		if pos.distance_to(p.pos) < radius:
+			return true
+	return false
+
+func horn() -> void:
+	sounds.play("horn")
+	if pos.x < 150.0 and not _car_near(15.0):
+		penalty("horn", -1, "Horn used in town without danger.", "শহরের ভিতরে বিপদ ছাড়া হর্ন দেওয়া নিষেধ।")
+
+# Seat belt, STOP sign, stopping places and motorway rules.
+func _extra_rules(old: Vector2, delta: float, vel: Vector2) -> void:
+	if absf(speed) > 2.0 and not belt:
+		penalty("belt", -1, "Seat belt not fastened.", "সিট বেল্ট বাঁধুন।", 30.0)
+
+	# STOP sign where the motorway exit road meets the town
+	if absf(pos.y - 120.0) < HALF and pos.x > 134.0 and pos.x < 142.0 and absf(speed) < 0.3:
+		stop_done = true
+	if absf(pos.y - 120.0) < HALF and old.x > 134.0 and pos.x <= 134.0:
+		if not stop_done:
+			penalty("stop", -1, "STOP sign: you must stop completely.", "STOP সাইনে গাড়ি পুরোপুরি থামাতে হবে।")
+		stop_done = false
+
+	var r := pos.length()
+	var on_crossing := false
+	for cr in CROSSINGS:
+		on_crossing = on_crossing or pos.distance_to(cr[0]) < 6.0
+	var forbidden := (r > RING_IN and r < RING_OUT) or on_crossing or (pos.x > 168.0)
+	halt_time = halt_time + delta if forbidden and absf(speed) < 0.3 and not _car_near(11.0) else 0.0
+	if halt_time > 5.0:
+		penalty("halt", -1, "Do not stop on a roundabout, crossing or motorway.", "রাউন্ডঅ্যাবাউট, পথচারী পারাপার বা মোটরওয়েতে থামা নিষেধ।", 10.0)
+
+	var lane := on_motorway()
+	if lane:
+		if gear == "R":
+			penalty("reverse", -1, "Reversing on a motorway is forbidden.", "মোটরওয়েতে রিভার্স করা নিষেধ।", 8.0)
+		if vel.y < -0.5 and absf(speed) > 2.0:
+			penalty("wrongway", -1, "Wrong way on the motorway!", "মোটরওয়েতে উল্টো দিকে যাচ্ছেন!")
+		slow_time = slow_time + delta if absf(speed) * 3.6 < 50.0 and not _car_near(25.0) else 0.0
+		if slow_time > 8.0:
+			penalty("slow", -1, "Too slow: the motorway minimum is 50 km/h.", "মোটরওয়েতে ৫০ কিমি/ঘণ্টার কমে চালাবেন না।", 12.0)
+		var right_free := true
+		for c in ai:
+			if absf(c.pos.x - 170.0) < 1.0 and absf(c.pos.y - pos.y) < 30.0:
+				right_free = false
+		left_lane_time = left_lane_time + delta if pos.x > 172.3 and right_free else 0.0
+		if left_lane_time > 6.0:
+			penalty("keepright", -1, "Keep to the right lane when it is free.", "ডান লেন খালি থাকলে ডান লেনে চলুন।", 12.0)
+	else:
+		slow_time = 0.0
+		left_lane_time = 0.0
+
+	# joining and leaving the motorway (southbound: joining is a move to the left)
+	if lane != was_on_motorway_lane and pos.y > -8.0 and pos.y < 127.0:
+		if lane:
+			if indicator != -1:
+				penalty("join_signal", -1, "Indicate left when joining the motorway.", "মোটরওয়েতে ওঠার সময় বাম ইন্ডিকেটর দিন।")
+			for c in ai:
+				var behind: float = pos.y - c.pos.y
+				if absf(c.pos.x - 170.0) < 1.0 and behind > -6.0 and behind < 22.0:
+					penalty("merge", -1, "Give way to motorway traffic before joining.", "মোটরওয়ের গাড়িকে আগে যেতে দিয়ে তারপর উঠুন।")
+		elif indicator != 1:
+			penalty("exit_signal", -1, "Indicate right when leaving the motorway.", "মোটরওয়ে থেকে বের হওয়ার সময় ডান ইন্ডিকেটর দিন।")
+	was_on_motorway_lane = lane
+
 # Beep and vibrate when the car drifts over the centre line or the edge line without an indicator,
 # and vibrate for as long as it is off the road.
 func _warn_lane(delta: float, vel: Vector2) -> void:
@@ -737,6 +956,8 @@ func _warn_lane(delta: float, vel: Vector2) -> void:
 	buzz_time -= delta
 	lane_state = ""
 	if absf(speed) < 1.0:
+		return
+	if not off_road and pos.x > 160.0:
 		return
 	if off_road:
 		lane_state = "off"
@@ -812,6 +1033,9 @@ func self_test() -> bool:
 	# drive forward through the real input path
 	pos = Vector2(3, 100)
 	heading = 0.0
+	belt = true
+	for c in ai:
+		c.s = 0.0 if not c.loop else c.s
 	brake = 1.0
 	set_gear("D")
 	brake = 0.0
@@ -849,6 +1073,24 @@ func self_test() -> bool:
 	_check_rules(pos, 0.1)
 	if lane_state != "off":
 		print("SMOKE FAIL off road not detected in ", mode)
+		ok = false
+	# joining the motorway without signalling, right in front of a car
+	indicator = 0
+	was_on_motorway_lane = false
+	cooldown.clear()
+	ai.append({"pos": Vector2(170, 40), "dir": Vector2(0, 1)})
+	pos = Vector2(169, 48)
+	_extra_rules(Vector2(167, 46), 0.1, Vector2(0, 1))
+	ai.pop_back()
+	for key in ["merge", "join_signal"]:
+		if not log_entries.any(func(e): return e.key == key):
+			print("SMOKE FAIL no ", key, " penalty in ", mode)
+			ok = false
+	stop_done = false
+	pos = Vector2(133.5, 117)
+	_extra_rules(Vector2(134.5, 117), 0.1, Vector2(-1, 0))
+	if not log_entries.any(func(e): return e.key == "stop"):
+		print("SMOKE FAIL no stop penalty")
 		ok = false
 	cockpit = false
 	toggle("camera")
