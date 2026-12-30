@@ -467,9 +467,9 @@ func _build_car() -> void:
 	var trim := _mat(Color("#1b1d21"))
 	_box(cockpit_parts, Vector3(1.75, 0.14, 0.4), Vector3(0, 0.98, -0.95), trim)
 	for x in [-0.86, 0.86]:
-		var pillar := _box(cockpit_parts, Vector3(0.08, 0.95, 0.08), Vector3(x, 1.45, -0.7), trim)
+		var pillar := _box(cockpit_parts, Vector3(0.07, 1.3, 0.07), Vector3(x, 1.6, -0.7), trim)
 		pillar.rotation.x = 0.45
-	_box(cockpit_parts, Vector3(1.75, 0.08, 0.1), Vector3(0, 1.88, -0.48), trim)
+	_box(cockpit_parts, Vector3(1.75, 0.07, 0.1), Vector3(0, 2.17, -0.42), trim)
 	cockpit_wheel = Node3D.new()
 	cockpit_wheel.position = Vector3(-0.35, 0.98, -0.66)
 	cockpit_parts.add_child(cockpit_wheel)
