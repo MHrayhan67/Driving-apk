@@ -47,6 +47,7 @@ jobs:
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           mkdir -p build
+          sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/" export_presets.cfg
           godot --headless --path . --export-debug Android build/PortugalDrivingMaster.apk
           test -s build/PortugalDrivingMaster.apk
           $(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner verify --verbose build/PortugalDrivingMaster.apk

@@ -30,6 +30,36 @@ const Q := [
 ["Segurança", 1, "O cinto de segurança é obrigatório:", "Seat belts are compulsory:", [["Só à frente","Front only"],["Em todos os lugares com cinto","In every seat fitted with one"],["Só na autoestrada","Motorways only"]], 1, "যেসব সিটে বেল্ট আছে, সবাইকে পরতে হবে।"],
 ]
 
+# English explanations, in the same order as Q.
+const WHY := [
+"In built-up areas the general limit is 50 km/h unless a sign says otherwise.",
+"A car without a trailer may do up to 120 km/h on a motorway.",
+"On ordinary roads outside towns the general limit is 90 km/h.",
+"You may not drive below 50 km/h on a motorway unless traffic or conditions require it.",
+"Reversing on a motorway is forbidden. Continue to the next exit.",
+"For ordinary drivers, 0.5 g/l or more counts as driving under the influence.",
+"Probationary (first three years) and professional drivers are limited to 0.2 g/l.",
+"At 1.2 g/l or more, drink driving is a criminal offence.",
+"With no signs, priority goes to the vehicle coming from the right.",
+"At a STOP sign you must come to a full stop and give way.",
+"An inverted triangle means give way.",
+"A red disc with a white bar means you may not enter from this side.",
+"One red bar on blue bans parking; a red cross also bans stopping.",
+"A blue disc with arrows marks a roundabout; follow the arrows.",
+"Vehicles already on the roundabout have priority.",
+"Signal right once you have passed the exit before yours.",
+"Stay out of the outer lane unless you are taking the next exit.",
+"No stopping or parking within 5 m before a pedestrian crossing.",
+"Stopping and parking are banned on roundabouts, bridges and in tunnels.",
+"Traffic keeps right in Portugal, so you overtake on the left.",
+"Never overtake on or just before a pedestrian crossing.",
+"Slow down, stop if necessary and let pedestrians cross.",
+"Car tyres need at least 1.6 mm of tread.",
+"Place the triangle at least 30 m behind the car and wear a reflective vest.",
+"Everyone in a seat fitted with a belt must wear it.",
+]
+const TOPICS := {"Velocidade": "Speed", "Autoestrada": "Motorway", "Álcool": "Alcohol", "Prioridade": "Priority", "Sinais": "Road signs", "Rotundas": "Roundabouts", "Estacionamento": "Parking", "Ultrapassagem": "Overtaking", "Peões": "Pedestrians", "Segurança": "Safety"}
+
 var app
 var exam := false
 var queue: Array = []
@@ -58,7 +88,7 @@ func _process(delta: float) -> void:
 	if time_left <= 0:
 		_finish()
 	elif is_instance_valid(clock):
-		clock.text = "Tempo / Time: %02d:%02d" % [int(time_left) / 60, int(time_left) % 60]
+		clock.text = "Time: %02d:%02d" % [int(time_left) / 60, int(time_left) % 60]
 
 func _page(title: String) -> VBoxContainer:
 	for c in get_children():
@@ -69,16 +99,16 @@ func _page(title: String) -> VBoxContainer:
 	return p[1]
 
 func _topics() -> void:
-	var box := _page("Temas / Topics")
+	var box := _page("Topics")
 	app.button(box, "Menu", app.show_menu)
-	app.button(box, "Todos / All", _start.bind("", 0))
+	app.button(box, "All questions", _start.bind("", 0))
 	for level in [1, 2, 3]:
-		app.button(box, "Nível / Level: %s" % ["Principiante", "Intermédio", "Avançado"][level - 1], _start.bind("", level))
+		app.button(box, "Level: %s" % ["Beginner", "Intermediate", "Advanced"][level - 1], _start.bind("", level))
 	var seen: Array = []
 	for q in Q:
 		if not q[0] in seen:
 			seen.append(q[0])
-			app.button(box, q[0], _start.bind(q[0], 0))
+			app.button(box, TOPICS.get(q[0], q[0]), _start.bind(q[0], 0))
 
 func _start(topic: String, level: int) -> void:
 	queue = Q.filter(func(q): return (topic == "" or q[0] == topic) and (level == 0 or q[1] == level))
@@ -90,10 +120,10 @@ func _start(topic: String, level: int) -> void:
 
 func _question() -> void:
 	var q: Array = queue[index]
-	var box := _page("%d/%d  %s" % [index + 1, queue.size(), q[0]])
+	var box := _page("%d/%d  %s" % [index + 1, queue.size(), TOPICS.get(q[0], q[0])])
 	var top := HBoxContainer.new()
 	box.add_child(top)
-	app.button(top, "Sair / Exit", app.show_menu)
+	app.button(top, "Exit", app.show_menu)
 	if exam:
 		clock = app.label(top, "")
 	if q.size() > 7:
@@ -101,13 +131,13 @@ func _question() -> void:
 		sign_view.kind = q[7]
 		sign_view.custom_minimum_size = Vector2(0, 130)
 		box.add_child(sign_view)
-	app.label(box, q[2], 30)
-	app.label(box, q[3], 22, Color("#9fb3c8"))
+	app.label(box, q[3], 30)
+	app.label(box, "PT: " + q[2], 20, Color("#9fb3c8"))
 	var order: Array = range(q[4].size())
 	order.shuffle()
 	var buttons: Array = []
 	for i in order:
-		var b: Button = app.button(box, "%s  (%s)" % [q[4][i][0], q[4][i][1]], func(): pass)
+		var b: Button = app.button(box, q[4][i][1] if q[4][i][0] == q[4][i][1] else "%s   (PT: %s)" % [q[4][i][1], q[4][i][0]], func(): pass)
 		b.set_meta("option", i)
 		buttons.append(b)
 	for b in buttons:
@@ -130,9 +160,10 @@ func _answer(chosen: Button, buttons: Array) -> void:
 		elif b == chosen:
 			b.add_theme_color_override("font_disabled_color", Color("#ff6b6b"))
 	var box: Node = chosen.get_parent()
-	app.label(box, "Correto! / Correct!" if ok else "Errado / Wrong", 28, Color("#6ee7a0") if ok else Color("#ff6b6b"))
+	app.label(box, "Correct!" if ok else "Wrong", 28, Color("#6ee7a0") if ok else Color("#ff6b6b"))
+	app.label(box, WHY[Q.find(q)], 24)
 	app.label(box, q[6], 24, Color("#ffd166"))
-	app.button(box, "Seguinte / Next", _next)
+	app.button(box, "Next", _next)
 	var scroll: ScrollContainer = box.get_parent()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -149,21 +180,21 @@ func _next() -> void:
 func _finish() -> void:
 	done = true
 	var total: int = queue.size()
-	app.add_history("Exame" if exam else "Prática", "%d/%d" % [right, total])
-	var box := _page("Resultado / Score: %d/%d" % [right, total])
+	app.add_history("Theory exam" if exam else "Theory practice", "%d/%d" % [right, total])
+	var box := _page("Score: %d/%d" % [right, total])
 	app.button(box, "Menu", app.show_menu)
 	if exam:
-		app.label(box, "Aprovado (treino) / Passed" if right * 10 >= total * 9 else "Não aprovado / Not passed (90% needed here)", 28)
+		app.label(box, "Passed (practice)" if right * 10 >= total * 9 else "Not passed (90% needed here)", 28)
 		if index < total:
-			app.label(box, "Sem resposta / Unanswered: %d" % (total - index))
+			app.label(box, "Unanswered: %d" % (total - index))
 	var areas: Array = []
 	for q in wrong:
-		if not q[0] in areas:
-			areas.append(q[0])
+		if not TOPICS.get(q[0], q[0]) in areas:
+			areas.append(TOPICS.get(q[0], q[0]))
 	if not areas.is_empty():
-		app.label(box, "A melhorar / Improve: " + ", ".join(areas), 26, Color("#ffd166"))
+		app.label(box, "To improve: " + ", ".join(areas), 26, Color("#ffd166"))
 	for q in wrong:
-		app.label(box, "%s\n%s\n✔ %s\n%s" % [q[2], q[3], q[4][q[5]][0], q[6]], 22)
+		app.label(box, "%s\n✔ %s\n%s\n%s" % [q[3], q[4][q[5]][1], WHY[Q.find(q)], q[6]], 22)
 
 func self_test() -> void:
 	if not exam:

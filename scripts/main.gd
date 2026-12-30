@@ -6,8 +6,14 @@ const SAVE := "user://history.json"
 
 var screen: Node = null
 var theme_res: Theme
+const SETTINGS := "user://settings.json"
+var settings := {"tilt": true, "invert": false, "sound": true, "vibrate": true}
 
 func _ready() -> void:
+	if FileAccess.file_exists(SETTINGS):
+		var saved = JSON.parse_string(FileAccess.get_file_as_string(SETTINGS))
+		if saved is Dictionary:
+			settings.merge(saved, true)
 	theme_res = Theme.new()
 	theme_res.default_font_size = 24
 	var font := FontVariation.new()
@@ -78,30 +84,49 @@ func button(box: Node, text: String, action: Callable) -> Button:
 	box.add_child(b)
 	return b
 
+func save_settings() -> void:
+	var f := FileAccess.open(SETTINGS, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(settings))
+
+func show_settings() -> void:
+	var p := page("Settings")
+	var box: VBoxContainer = p[1]
+	button(box, "Back to menu", show_menu)
+	for item in [["tilt", "Steering", "Tilt the phone", "On-screen wheel"], ["invert", "Tilt direction", "Reversed", "Normal"], ["sound", "Sound", "On", "Off"], ["vibrate", "Vibration", "On", "Off"]]:
+		var key: String = item[0]
+		button(box, "%s: %s" % [item[1], item[2] if settings[key] else item[3]], func():
+			settings[key] = not settings[key]
+			save_settings()
+			show_settings.call_deferred())
+	_set_screen(p[0])
+
 func show_menu() -> void:
 	var p := page("Portugal Driving Master")
 	var root: Control = p[0]
 	var box: VBoxContainer = p[1]
 	root.name = "Menu"
-	label(box, "Conteúdo educativo, não oficial (não é do IMT). / Unofficial practice. / অনানুষ্ঠানিক অনুশীলন।", 20, Color("#9fb3c8"))
+	label(box, "Unofficial educational practice, not from IMT. / অনানুষ্ঠানিক অনুশীলন।", 20, Color("#9fb3c8"))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(grid)
-	button(grid, "Condução: Principiante (sem trânsito)", start_drive.bind("beginner"))
-	button(grid, "Condução: Intermédio (cidade)", start_drive.bind("city"))
-	button(grid, "Condução: Avançado (noite)", start_drive.bind("night"))
-	button(grid, "Desafio de estacionamento", start_drive.bind("parking"))
-	button(grid, "Código: praticar / Practice", show_theory.bind(false))
-	button(grid, "Código: exame cronometrado", show_theory.bind(true))
-	button(grid, "Histórico / Progress", show_history)
-	button(grid, "Como jogar / How to play", show_help)
+	button(grid, "Drive: Beginner (no traffic)", start_drive.bind("beginner"))
+	button(grid, "Drive: Intermediate (town)", start_drive.bind("city"))
+	button(grid, "Drive: Advanced (night)", start_drive.bind("night"))
+	button(grid, "Parking challenge", start_drive.bind("parking"))
+	button(grid, "Theory practice", show_theory.bind(false))
+	button(grid, "Timed theory exam", show_theory.bind(true))
+	button(grid, "Progress", show_history)
+	button(grid, "How to play", show_help)
+	button(grid, "Settings (tilt, sound, vibration)", show_settings)
 	_set_screen(root)
 
 func start_drive(mode: String) -> void:
 	var d: Node3D = Drive.new()
 	d.mode = mode
 	d.ui_theme = theme_res
+	d.settings = settings
 	d.finished.connect(show_drive_results)
 	_set_screen(d)
 
@@ -112,15 +137,15 @@ func show_theory(exam: bool) -> void:
 	_set_screen(t)
 
 func show_drive_results(score: int, log: Array, distance: float) -> void:
-	add_history("Condução", "%d/100, %d m, %d erros" % [score, int(distance), log.filter(func(e): return e.points < 0).size()])
-	var p := page("Resultado / Result: %d/100" % score)
+	add_history("Driving", "%d/100, %d m, %d mistakes" % [score, int(distance), log.filter(func(e): return e.points < 0).size()])
+	var p := page("Result: %d/100" % score)
 	var box: VBoxContainer = p[1]
-	label(box, "Aprovado no treino / Passed practice" if score >= 70 else "Precisa de melhorar / Needs improvement", 30)
+	label(box, "Passed practice" if score >= 70 else "Needs improvement", 30)
 	button(box, "Menu", show_menu)
 	if log.is_empty():
-		label(box, "Sem infrações. / No violations. / কোনো ভুল হয়নি।")
+		label(box, "No violations. / কোনো ভুল হয়নি।")
 	for e in log:
-		label(box, "%+d  %s\n%s\n%s" % [e.points, e.pt, e.en, e.bn], 22)
+		label(box, "%+d  %s\n%s" % [e.points, e.en, e.bn], 22)
 	_set_screen(p[0])
 
 func load_history() -> Array:
@@ -137,22 +162,22 @@ func add_history(kind: String, result: String) -> void:
 		f.store_string(JSON.stringify(h.slice(0, 50)))
 
 func show_history() -> void:
-	var p := page("Histórico / Progress / অগ্রগতি")
+	var p := page("Progress / অগ্রগতি")
 	var box: VBoxContainer = p[1]
 	button(box, "Menu", show_menu)
 	var h := load_history()
 	if h.is_empty():
-		label(box, "Ainda sem sessões. / No sessions yet.")
+		label(box, "No sessions yet.")
 	for e in h:
 		label(box, "%s  |  %s  |  %s" % [e.date, e.kind, e.result], 22)
 	_set_screen(p[0])
 
 func show_help() -> void:
-	var p := page("Como jogar / How to play / কীভাবে খেলবেন")
+	var p := page("How to play / কীভাবে খেলবেন")
 	var box: VBoxContainer = p[1]
 	button(box, "Menu", show_menu)
-	label(box, "EN: Turn the wheel with your left thumb. Choose D, release the handbrake (H), then press the green pedal. Red pedal brakes. Change P/R/D only when stopped with the brake held. FIM ends the session.")
-	label(box, "বাংলা: বাম হাতে স্টিয়ারিং ঘোরান। D গিয়ার দিন, হ্যান্ডব্রেক (H) ছাড়ুন, তারপর সবুজ প্যাডেল চাপুন। লাল প্যাডেল ব্রেক। P/R/D বদলাতে গাড়ি থামিয়ে ব্রেক চেপে রাখুন। FIM চাপলে সেশন শেষ হয়।")
+	label(box, "Hold the phone like a steering wheel and tilt it to steer. Tap CENTRE to set the straight-ahead position, or WHEEL to use the on-screen wheel instead. Gears are on the left, pedals on the right. Hold BRAKE, tap D, release the handbrake (P) H, then press GAS. The phone vibrates if you leave your lane or the road. END finishes the session.")
+	label(box, "ফোনটা স্টিয়ারিংয়ের মতো ধরে কাত করে গাড়ি ঘোরান। CENTRE চাপলে বর্তমান অবস্থান সোজা ধরা হবে। WHEEL চাপলে স্ক্রিনের স্টিয়ারিং পাবেন। গিয়ার বামে, প্যাডেল ডানে। BRAKE চেপে ধরে D দিন, হ্যান্ডব্রেক (P) H ছাড়ুন, তারপর GAS চাপুন। লেন বা রাস্তা ছাড়লে ফোন কাঁপবে। END চাপলে সেশন শেষ।")
 	label(box, "Parking: stop in the yellow bay facing sideways, select P and apply the handbrake.\nপার্কিং: হলুদ ঘরে গাড়ি থামান, P দিন এবং হ্যান্ডব্রেক লাগান।")
 	_set_screen(p[0])
 
@@ -177,5 +202,6 @@ func _smoke() -> void:
 		await get_tree().process_frame
 	show_history()
 	show_help()
+	show_settings()
 	print("SMOKE FAILED" if failed else "SMOKE PASSED")
 	get_tree().quit(1 if failed else 0)

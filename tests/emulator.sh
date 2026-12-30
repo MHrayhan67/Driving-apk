@@ -16,6 +16,23 @@ read W H <<< "$size"
 adb shell input tap $((W * 3 / 4)) $((H * 185 / 720))
 sleep 30
 adb exec-out screencap -p > report/2-driving.png
+# fake the phone being held level, then turned clockwise like a steering wheel (to the right)
+adb emu sensor set acceleration 9.81:0:0
+sleep 6
+adb exec-out screencap -p > report/5-tilt-level.png
+adb emu sensor set acceleration 8.5:4.9:0
+sleep 6
+adb exec-out screencap -p > report/6-tilt-right.png
+adb emu sensor set acceleration 9.81:0:0
+# cockpit camera, then the night level
+adb shell input tap $((W - 161 * H / 720)) $((48 * H / 720))
+sleep 5
+adb exec-out screencap -p > report/7-cockpit.png
+adb shell input keyevent KEYCODE_BACK
+sleep 6
+adb shell input tap $((W / 4)) $((H * 227 / 720))
+sleep 20
+adb exec-out screencap -p > report/8-night.png
 # back to menu, then theory practice and answer a question
 adb shell input keyevent KEYCODE_BACK
 sleep 8
