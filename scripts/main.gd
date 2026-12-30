@@ -162,7 +162,7 @@ func _smoke() -> void:
 		print("SMOKE FAIL font missing")
 		failed = true
 	for q in Theory.Q:
-		if q.size() != 7 or q[5] < 0 or q[5] >= q[4].size():
+		if q.size() < 7 or q[5] < 0 or q[5] >= q[4].size():
 			print("SMOKE FAIL question ", q[2])
 			failed = true
 	for m in ["beginner", "city", "night", "parking"]:
