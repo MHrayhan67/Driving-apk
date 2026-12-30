@@ -2,6 +2,8 @@ extends Node3D
 
 signal finished(score: int, log: Array, distance: float)
 signal points_changed(points: int)
+signal quit_requested
+signal restart_requested
 
 const Hud = preload("res://scripts/hud.gd")
 const World = preload("res://scripts/world.gd")
@@ -45,6 +47,7 @@ var distance := 0.0
 var score := 100
 var belt := false
 var game_over := false
+var paused := false
 var stop_done := false
 var halt_time := 0.0
 var slow_time := 0.0
@@ -86,8 +89,8 @@ func _ready() -> void:
 	_build_car()
 	_build_traffic()
 	sounds = Sounds.new()
-	sounds.enabled = settings.get("sound", true)
 	add_child(sounds)
+	sounds.set_volume(settings.get("volume", 0.8) if settings.get("sound", true) else 0.0)
 	if mode == "parking":
 		pos = Vector2(3, 70)
 	elif mode == "motorway":
@@ -99,6 +102,9 @@ func _ready() -> void:
 	hud.drive = self
 	hud.theme = ui_theme
 	layer.add_child(hud)
+	cockpit = false
+	if settings.get("camera", 0) == 1:
+		toggle("camera")
 	_update_camera(1.0)
 
 # ---------- world ----------
@@ -349,22 +355,23 @@ func _build_motorway() -> void:
 		world.box(Vector3(40, 0.1, 12), Vector3(146, -0.055, z), Color("#46494f"), World.ASPHALT)
 		for k in range(132, 160, 6):
 			world.box(Vector3(3, 0.02, 0.15), Vector3(k, 0.01, z), paint)
-	world.box(Vector3(9, 0.1, 480), Vector3(172.5, -0.054, 0), asphalt, World.ASPHALT)
-	world.box(Vector3(9, 0.1, 480), Vector3(182.5, -0.054, 0), asphalt, World.ASPHALT)
+	world.box(Vector3(9, 0.1, 1200), Vector3(172.5, -0.054, 0), asphalt, World.ASPHALT)
+	world.box(Vector3(9, 0.1, 1200), Vector3(182.5, -0.054, 0), asphalt, World.ASPHALT)
 	world.box(Vector3(7, 0.1, 135), Vector3(164.6, -0.052, 59.5), asphalt, World.ASPHALT)
 	for x in [168.2, 176.3, 178.7, 186.8]:
-		for k in range(-234, 235, 12):
+		for k in range(-594, 595, 12):
 			if x == 168.2 and k > -8 and k < 127:
 				continue
 			world.box(Vector3(0.2, 0.02, 12), Vector3(x, 0.012, k), paint)
-	for k in range(-234, 235, 8):
+	for k in range(-596, 597, 8):
 		world.box(Vector3(0.18, 0.02, 3), Vector3(172.2, 0.012, k), paint)
 		world.box(Vector3(0.18, 0.02, 3), Vector3(182.8, 0.012, k), paint)
 		world.box(Vector3(0.7, 0.8, 8.05), Vector3(177.5, 0.4, k), Color("#b9bcc0"))
 	for k in range(-4, 126, 5):
 		world.box(Vector3(0.35, 0.02, 2.6), Vector3(168.1, 0.013, k), paint)
-	for k in range(-230, 231, 6):
+	for k in range(-594, 595, 6):
 		world.box(Vector3(0.15, 0.7, 6.02), Vector3(188.4, 0.55, k), Color("#8f959b"))
+	world.motorway_scenery()
 	# blue motorway boards
 	_board(Vector2(150, 9.5), Vector2(1, 0), "A1  Lisboa \u2192", Color("#1351a8"))
 	_board(Vector2(159, 62), Vector2(0, 1), "Sa\u00edda  Centro", Color("#1351a8"))
@@ -423,35 +430,10 @@ func _traffic_car(color: Color) -> Node3D:
 	return n
 
 func _make_car(color: Color) -> Node3D:
-	var n := Node3D.new()
-	add_child(n)
-	var paint := _mat(color)
-	var glass := _mat(Color("#23394d"))
-	var dark := _mat(Color("#101113"))
-	var chrome := _mat(Color("#c9ced3"))
-	_box(n, Vector3(2.1, 0.02, 4.5), Vector3(0, 0.03, 0), _mat(Color("#232427")))
-	_box(n, Vector3(1.82, 0.42, 4.2), Vector3(0, 0.6, 0), paint)
-	_box(n, Vector3(1.86, 0.16, 4.3), Vector3(0, 0.4, 0), dark)
-	world.node(n, world.taper_mesh(1.82, 4.2, 1.6, 3.9, 0.2), Vector3(0, 0.81, 0), paint)
-	var cabin: MeshInstance3D = world.node(n, world.taper_mesh(1.62, 2.5, 1.36, 1.35, 0.55, 0.15), Vector3(0, 1.0, 0.2), glass)
-	var roof: MeshInstance3D = world.node(n, world.taper_mesh(1.4, 1.42, 1.24, 1.2, 0.09), Vector3(0, 1.55, 0.35), paint)
-	n.set_meta("roof", [cabin, roof])
-	for x in [-0.86, 0.86]:
-		for z in [-1.35, 1.35]:
-			var w := _cyl(n, 0.37, 0.26, Vector3(x, 0.37, z), dark)
-			w.rotation.z = PI / 2
-			var hub := _cyl(n, 0.2, 0.28, Vector3(x, 0.37, z), chrome)
-			hub.rotation.z = PI / 2
-		_box(n, Vector3(0.22, 0.14, 0.12), Vector3(x * 1.14, 1.08, -0.85), paint)
-	for x in [-0.6, 0.6]:
-		_box(n, Vector3(0.42, 0.16, 0.06), Vector3(x, 0.72, -2.11), _mat(Color("#fff8d6"), true))
-		_box(n, Vector3(0.42, 0.16, 0.06), Vector3(x, 0.72, 2.11), _mat(Color("#b00f0f"), true))
-	_box(n, Vector3(0.6, 0.18, 0.04), Vector3(0, 0.6, 2.16), _mat(Color("#f4f4f4"), true))
-	_box(n, Vector3(0.9, 0.2, 0.05), Vector3(0, 0.58, -2.12), dark)
-	return n
+	return world.car_model(self, color)
 
 func _build_car() -> void:
-	car = _make_car(Color("#c1121f"))
+	car = _make_car(Color(str(settings.get("car_color", "#c1121f"))))
 	car_roof = car.get_meta("roof")
 	for x in [-0.85, 0.85]:
 		var group: Array = []
@@ -480,7 +462,7 @@ func _build_car() -> void:
 	ring.rotation.x = PI / 2
 	_box(cockpit_wheel, Vector3(0.27, 0.035, 0.03), Vector3.ZERO, trim)
 	camera = Camera3D.new()
-	camera.far = 900
+	camera.far = 2200
 	add_child(camera)
 	camera.current = true
 
@@ -511,12 +493,15 @@ func _build_traffic() -> void:
 	routes.append([north, 1 if quiet else 3, 8.0, true])
 	routes.append([ring, 0 if quiet else 1, 7.0, true])
 	# motorway: two lanes each way
-	routes.append([PackedVector2Array([Vector2(170, -240), Vector2(170, 240)]), 4, 22.0, false])
-	routes.append([PackedVector2Array([Vector2(174, -240), Vector2(174, 240)]), 2, 29.0, false])
-	routes.append([PackedVector2Array([Vector2(181, 240), Vector2(181, -240)]), 2, 29.0, false])
-	routes.append([PackedVector2Array([Vector2(185, 240), Vector2(185, -240)]), 3, 22.0, false])
+	routes.append([PackedVector2Array([Vector2(170, -600), Vector2(170, 600)]), 9, 22.0, false])
+	routes.append([PackedVector2Array([Vector2(174, -600), Vector2(174, 600)]), 4, 29.0, false])
+	routes.append([PackedVector2Array([Vector2(181, 600), Vector2(181, -600)]), 4, 29.0, false])
+	routes.append([PackedVector2Array([Vector2(185, 600), Vector2(185, -600)]), 7, 22.0, false])
 	var colors := [Color("#1d4ed8"), Color("#f1f1f1"), Color("#2a9d8f"), Color("#ffb703"), Color("#343a40"), Color("#7b2cbf"), Color("#c9ced3")]
 	var number := 0
+	if settings.get("low_graphics", false):
+		for route in routes:
+			route[1] = ceili(route[1] * 0.6)
 	for r in routes.size():
 		var pts: PackedVector2Array = routes[r][0]
 		var loop: bool = routes[r][3]
@@ -634,6 +619,10 @@ func _step_traffic(delta: float) -> void:
 		p.node.position = Vector3(p.pos.x, 0, p.pos.y)
 
 # ---------- player ----------
+static func yaw_rate(v: float, wheel: float) -> float:
+	var full := minf(absf(v) / 2.7 * tan(0.6), 5.5 / maxf(absf(v), 0.1))
+	return signf(v) * full * clampf(wheel / 0.6, -1.0, 1.0)
+
 func forward() -> Vector2:
 	return Vector2(sin(heading), -cos(heading))
 
@@ -721,7 +710,7 @@ func _junction_distance(p: Vector2) -> float:
 func on_road(p: Vector2) -> bool:
 	if PARKING.has_point(p) or p.length() <= RING_OUT:
 		return true
-	if p.x >= 161.0 and p.x <= 177.0 and (absf(p.y) <= 240 and p.x >= 168.0 or p.y >= -8.0 and p.y <= 127.0):
+	if p.x >= 161.0 and p.x <= 177.0 and (absf(p.y) <= 600 and p.x >= 168.0 or p.y >= -8.0 and p.y <= 127.0):
 		return true
 	if p.x >= 120.0 and p.x <= 168.0 and (absf(p.y) <= HALF + 0.6 or absf(p.y - 120.0) <= HALF + 0.6):
 		return true
@@ -754,6 +743,9 @@ func _circle_hits(p: Vector2) -> String:
 	return ""
 
 func _physics_process(delta: float) -> void:
+	if paused:
+		sounds.stop_loops()
+		return
 	clock += delta
 	_step_traffic(delta)
 	steer = move_toward(steer, steer_input * 0.6, delta * 1.8)
@@ -771,13 +763,16 @@ func _physics_process(delta: float) -> void:
 
 	var old := pos
 	var old_heading := heading
-	heading = wrapf(heading + speed / 2.7 * tan(steer) * delta / (1.0 + absf(speed) / 18.0), -PI, PI)
+	heading = wrapf(heading + yaw_rate(speed, steer) * delta, -PI, PI)
 	pos += forward() * speed * delta
 	pos.x = clampf(pos.x, -140.0, 188.0)
 	if pos.x < 160.0:
-		pos.y = clampf(pos.y, -140.0, 140.0)
-	elif absf(pos.y) > 225.0:
-		pos.y = -signf(pos.y) * 215.0
+		if absf(pos.y) > 140.0 and old.x >= 160.0:
+			pos.x = 160.0
+		else:
+			pos.y = clampf(pos.y, -140.0, 140.0)
+	elif absf(pos.y) > 560.0:
+		pos.y = -signf(pos.y) * 540.0
 		hud.flash("The motorway practice section repeats.\nঅনুশীলনের মোটরওয়ে অংশ আবার শুরু হলো।")
 	var hit := _circle_hits(pos)
 	if hit != "":
@@ -1067,6 +1062,9 @@ func self_test() -> bool:
 	var start := pos
 	for i in 90:
 		_physics_process(1.0 / 60.0)
+	if absf(yaw_rate(33.0, 0.6)) > 0.2 or yaw_rate(4.0, 0.6) < 0.8:
+		print("SMOKE FAIL steering response")
+		ok = false
 	if Hud.tilt_steer(Vector3(3, -9, 0), 0.0, false) <= 0.0 or Hud.tilt_steer(Vector3(-3, -9, 0), 0.0, false) >= 0.0:
 		print("SMOKE FAIL tilt steering sign")
 		ok = false

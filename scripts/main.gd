@@ -2,12 +2,21 @@ extends Node
 
 const Drive = preload("res://scripts/drive.gd")
 const Theory = preload("res://scripts/theory.gd")
+const UI = preload("res://scripts/ui.gd")
+const Showroom = preload("res://scripts/showroom.gd")
+const Sounds = preload("res://scripts/sounds.gd")
 const SAVE := "user://history.json"
+# The owner's name for the start screen and copyright line.
+const OWNER_NAME := ""
+const VERSION := "0.3"
+const CAR_COLORS := [["#c1121f", "Lisbon Red"], ["#0a58ca", "Atlantic Blue"], ["#046a38", "Douro Green"], ["#f5b700", "Tram Yellow"], ["#e8ecef", "Algarve White"], ["#16181d", "Night Black"], ["#ff6a00", "Sunset Orange"], ["#6a1fb0", "Fado Purple"]]
+
+var sounds: Node
 
 var screen: Node = null
 var theme_res: Theme
 const SETTINGS := "user://settings.json"
-var settings := {"tilt": true, "invert": false, "sound": true, "vibrate": true, "points": 100}
+var settings := {"tilt": true, "invert": false, "sound": true, "vibrate": true, "points": 100, "volume": 0.8, "music": true, "sensitivity": 4.0, "camera": 0, "low_graphics": false, "car_color": "#c1121f"}
 
 func _ready() -> void:
 	if FileAccess.file_exists(SETTINGS):
@@ -21,10 +30,18 @@ func _ready() -> void:
 	if ResourceLoader.exists("res://fonts/NotoSansBengali.ttf"):
 		font.fallbacks = [load("res://fonts/NotoSansBengali.ttf")]
 	theme_res.default_font = font
+	UI.apply(theme_res)
+	sounds = Sounds.new()
+	add_child(sounds)
+	apply_settings()
 	if "--smoke" in OS.get_cmdline_user_args():
 		_smoke()
 		return
-	show_menu()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shots="):
+			_shots(arg.trim_prefix("--shots="))
+			return
+	show_splash()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -44,8 +61,15 @@ func page(title: String) -> Array:
 	var root := Control.new()
 	root.theme = theme_res
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var bg := ColorRect.new()
-	bg.color = Color("#10202c")
+	var bg := TextureRect.new()
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color("#0b1b36"))
+	gradient.set_color(1, Color("#04070f"))
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill_to = Vector2(0.6, 1)
+	bg.texture = texture
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(bg)
 	var scroll := ScrollContainer.new()
@@ -60,7 +84,13 @@ func page(title: String) -> Array:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 12)
 	scroll.add_child(box)
-	label(box, title, 36, Color("#ffd166"))
+	label(box, title, 36, Color.WHITE)
+	var bar := ColorRect.new()
+	bar.color = UI.HOT
+	bar.custom_minimum_size = Vector2(0, 4)
+	box.add_child(bar)
+	root.modulate.a = 0.0
+	root.ready.connect(func(): root.create_tween().tween_property(root, "modulate:a", 1.0, 0.25))
 	return [root, box]
 
 func label(box: Node, text: String, size := 24, color := Color.WHITE) -> Label:
@@ -82,6 +112,7 @@ func button(box: Node, text: String, action: Callable) -> Button:
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.mouse_filter = Control.MOUSE_FILTER_PASS
+	b.pressed.connect(func(): sounds.play("click"))
 	b.pressed.connect(action)
 	box.add_child(b)
 	return b
@@ -91,47 +122,214 @@ func save_settings() -> void:
 	if f != null:
 		f.store_string(JSON.stringify(settings))
 
+func apply_settings() -> void:
+	sounds.set_volume(settings.volume if settings.sound else 0.0)
+	get_viewport().scaling_3d_scale = 0.65 if settings.low_graphics else 1.0
+
+func _music(on: bool) -> void:
+	var player: AudioStreamPlayer = sounds.players["music"]
+	if on and settings.music and settings.sound and not player.playing:
+		sounds.play("music")
+	elif not (on and settings.music and settings.sound):
+		player.stop()
+
+func _changed(key: String, value: Variant) -> void:
+	settings[key] = value
+	save_settings()
+	apply_settings()
+	_music(true)
+
 func show_settings() -> void:
-	var p := page("Settings")
+	var p := page("SETTINGS  |  সেটিংস")
 	var box: VBoxContainer = p[1]
-	button(box, "Back to menu", show_menu)
-	for item in [["tilt", "Steering", "Tilt the phone", "On-screen wheel"], ["invert", "Tilt direction", "Reversed", "Normal"], ["sound", "Sound", "On", "Off"], ["vibrate", "Vibration", "On", "Off"]]:
-		var key: String = item[0]
-		button(box, "%s: %s" % [item[1], item[2] if settings[key] else item[3]], func():
-			settings[key] = not settings[key]
-			save_settings()
-			show_settings.call_deferred())
+	button(box, "BACK", show_menu)
+	label(box, "CONTROLS", 26, UI.ACCENT)
+	_toggle_row(box, "tilt", "Steering", "Tilt the phone", "On-screen wheel")
+	_slider(box, "sensitivity", "Tilt sensitivity / সংবেদনশীলতা", 1.0, 10.0, 1.0)
+	_toggle_row(box, "invert", "Tilt direction", "Reversed", "Normal")
+	_toggle_row(box, "vibrate", "Vibration", "On", "Off")
+	label(box, "SOUND", 26, UI.ACCENT)
+	_toggle_row(box, "sound", "Sound", "On", "Off")
+	_toggle_row(box, "music", "Menu music", "On", "Off")
+	_slider(box, "volume", "Volume", 0.0, 1.0, 0.1)
+	label(box, "DISPLAY", 26, UI.ACCENT)
+	_toggle_row(box, "low_graphics", "Graphics", "Performance (smoother)", "High quality")
+	button(box, "Start camera: %s" % ("Cockpit" if settings.camera == 1 else "Chase"), func():
+		_changed("camera", 0 if settings.camera == 1 else 1)
+		show_settings.call_deferred())
+	label(box, "GAME", 26, UI.ACCENT)
+	button(box, "Reset points to 100", func():
+		_changed("points", 100)
+		show_settings.call_deferred())
+	label(box, "Points now: %d" % int(settings.points), 22)
 	_set_screen(p[0])
 
-func show_menu() -> void:
-	var p := page("Portugal Driving Master")
+func _toggle_row(box: Node, key: String, title: String, on: String, off: String) -> void:
+	button(box, "%s:  %s" % [title, on if settings[key] else off], func():
+		_changed(key, not settings[key])
+		show_settings.call_deferred())
+
+func _slider(box: Node, key: String, title: String, low: float, high: float, step: float) -> void:
+	var caption := label(box, "%s:  %s" % [title, str(settings[key])], 24)
+	var slider := HSlider.new()
+	slider.min_value = low
+	slider.max_value = high
+	slider.step = step
+	slider.value = settings[key]
+	slider.custom_minimum_size = Vector2(0, 56)
+	slider.value_changed.connect(func(v: float):
+		caption.text = "%s:  %s" % [title, str(snappedf(v, step))]
+		_changed(key, v))
+	box.add_child(slider)
+
+# An invisible full-screen layer to place things by hand.
+func _layer() -> Control:
+	var root := Control.new()
+	root.theme = theme_res
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return root
+
+func _place(parent: Control, child: Control, anchor: Vector2, offset: Vector2, size: Vector2) -> Control:
+	child.anchor_left = anchor.x
+	child.anchor_right = anchor.x
+	child.anchor_top = anchor.y
+	child.anchor_bottom = anchor.y
+	child.offset_left = offset.x
+	child.offset_top = offset.y
+	child.offset_right = offset.x + size.x
+	child.offset_bottom = offset.y + size.y
+	parent.add_child(child)
+	return child
+
+func _text(text: String, font_size: int, color := Color.WHITE, center := false) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+	l.add_theme_constant_override("outline_size", 6)
+	if center:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+func _card(text: String, color: Color, action: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.add_theme_font_size_override("font_size", 23)
+	b.add_theme_stylebox_override("normal", UI.box(Color(color.darkened(0.55), 0.94), color, 0.08))
+	b.add_theme_stylebox_override("hover", UI.box(color.darkened(0.3), Color.WHITE, 0.08))
+	b.add_theme_stylebox_override("pressed", UI.box(color, Color.WHITE, 0.08))
+	b.pressed.connect(func(): sounds.play("click"))
+	b.pressed.connect(action)
+	b.button_down.connect(func():
+		b.pivot_offset = b.size / 2
+		b.create_tween().tween_property(b, "scale", Vector2(0.95, 0.95), 0.08))
+	b.button_up.connect(func(): b.create_tween().tween_property(b, "scale", Vector2.ONE, 0.12))
+	return b
+
+func show_splash() -> void:
+	var p := page("")
 	var root: Control = p[0]
-	var box: VBoxContainer = p[1]
-	root.name = "Menu"
-	label(box, "Unofficial educational practice, not from IMT. / অনানুষ্ঠানিক অনুশীলন।", 20, Color("#9fb3c8"))
-	label(box, "Points / পয়েন্ট: %d" % int(settings.points), 28, Color("#6ee7a0"))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(grid)
-	button(grid, "Drive: Beginner (quiet)\nনতুন চালক (কম গাড়ি)", start_drive.bind("beginner"))
-	button(grid, "Drive: Town (busy)\nশহর (ব্যস্ত রাস্তা)", start_drive.bind("city"))
-	button(grid, "Drive: Night\nরাতে চালানো", start_drive.bind("night"))
-	button(grid, "Drive: Motorway and ramp\nমোটরওয়ে ও র‍্যাম্প", start_drive.bind("motorway"))
-	button(grid, "Parking challenge\nপার্কিং অনুশীলন", start_drive.bind("parking"))
-	button(grid, "Theory practice\nথিওরি অনুশীলন", show_theory.bind(false))
-	button(grid, "Timed theory exam\nসময় ধরে পরীক্ষা", show_theory.bind(true))
-	button(grid, "Progress\nঅগ্রগতি", show_history)
-	button(grid, "How to play\nকীভাবে খেলবেন", show_help)
-	button(grid, "Settings\nসেটিংস", show_settings)
+	root.name = "Splash"
+	var mid := _layer()
+	root.add_child(mid)
+	var center := Vector2(0.5, 0.5)
+	if OWNER_NAME != "":
+		_place(mid, _text(OWNER_NAME.to_upper() + "  PRESENTS", 28, UI.ACCENT, true), center, Vector2(-500, -170), Vector2(1000, 40))
+	_place(mid, _text("PORTUGAL", 84, Color.WHITE, true), center, Vector2(-500, -120), Vector2(1000, 100))
+	_place(mid, _text("DRIVING MASTER", 52, UI.HOT, true), center, Vector2(-500, -16), Vector2(1000, 70))
+	var progress := ProgressBar.new()
+	progress.show_percentage = false
+	progress.add_theme_stylebox_override("background", UI.box(Color("#13203a"), Color("#13203a")))
+	progress.add_theme_stylebox_override("fill", UI.box(UI.ACCENT, UI.ACCENT))
+	_place(mid, progress, center, Vector2(-240, 100), Vector2(480, 18))
+	if OWNER_NAME != "":
+		_place(mid, _text("© 2026 %s. All rights reserved." % OWNER_NAME, 18, Color("#8ba0bf"), true), Vector2(0.5, 1), Vector2(-500, -46), Vector2(1000, 30))
 	_set_screen(root)
+	_music(true)
+	var tween := progress.create_tween()
+	tween.tween_property(progress, "value", 100.0, 2.4)
+	tween.tween_callback(show_menu)
+
+func _showroom() -> Node3D:
+	var room: Node3D = Showroom.new()
+	room.setup(Color(str(settings.car_color)))
+	return room
+
+func show_menu() -> void:
+	var holder := Node.new()
+	holder.name = "Menu"
+	holder.add_child(_showroom())
+	var ui := _layer()
+	holder.add_child(ui)
+	_place(ui, _text("PORTUGAL", 46), Vector2.ZERO, Vector2(28, 14), Vector2(400, 56))
+	_place(ui, _text("DRIVING MASTER", 28, UI.HOT), Vector2.ZERO, Vector2(30, 68), Vector2(400, 40))
+	_place(ui, _text("POINTS / পয়েন্ট   %d" % int(settings.points), 28, Color("#5ff2a8")), Vector2(1, 0), Vector2(-420, 24), Vector2(400, 40))
+	var side := [["GARAGE\nগ্যারেজ", show_garage], ["SETTINGS\nসেটিংস", show_settings], ["PROGRESS\nঅগ্রগতি", show_history], ["HOW TO PLAY\nকীভাবে খেলবেন", show_help]]
+	for i in side.size():
+		_place(ui, _card(side[i][0], UI.ACCENT, side[i][1]), Vector2(1, 0), Vector2(-236, 84 + i * 90), Vector2(212, 78))
+	var theory := [["THEORY PRACTICE\nথিওরি অনুশীলন", show_theory.bind(false)], ["TIMED EXAM\nসময় ধরে পরীক্ষা", show_theory.bind(true)]]
+	for i in theory.size():
+		_place(ui, _card(theory[i][0], Color("#2ecc71"), theory[i][1]), Vector2.ZERO, Vector2(24, 132 + i * 96), Vector2(270, 84))
+	var modes := [["BEGINNER\nquiet roads\nনতুন চালক", "beginner", Color("#19d3ff")], ["TOWN\nbusy traffic\nব্যস্ত শহর", "city", Color("#ff7a18")], ["MOTORWAY\nramp and A1\nমোটরওয়ে", "motorway", Color("#3f7bff")], ["NIGHT\nheadlights\nরাতের ড্রাইভ", "night", Color("#a35cff")], ["PARKING\nchallenge\nপার্কিং", "parking", Color("#ffcc00")]]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	row.anchor_top = 1.0
+	row.anchor_bottom = 1.0
+	row.anchor_right = 1.0
+	row.offset_left = 28
+	row.offset_right = -28
+	row.offset_top = -190
+	row.offset_bottom = -48
+	for m in modes:
+		var card := _card(m[0], m[2], start_drive.bind(m[1]))
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(card)
+	ui.add_child(row)
+	var foot := "Unofficial practice, not from IMT   |   v%s" % VERSION
+	if OWNER_NAME != "":
+		foot += "   |   © 2026 " + OWNER_NAME
+	_place(ui, _text(foot, 17, Color("#8ba0bf"), true), Vector2(0.5, 1), Vector2(-500, -34), Vector2(1000, 26))
+	_set_screen(holder)
+	_music(true)
+
+func show_garage() -> void:
+	var holder := Node.new()
+	holder.name = "Garage"
+	var room := _showroom()
+	holder.add_child(room)
+	var ui := _layer()
+	holder.add_child(ui)
+	_place(ui, _text("GARAGE  |  গ্যারেজ", 40), Vector2.ZERO, Vector2(28, 20), Vector2(600, 50))
+	var current := _text("", 26, UI.ACCENT, true)
+	_place(ui, current, Vector2(0.5, 0), Vector2(-300, 90), Vector2(600, 40))
+	for c in CAR_COLORS:
+		if c[0] == settings.car_color:
+			current.text = c[1]
+	_place(ui, _card("BACK", UI.HOT, show_menu), Vector2(1, 0), Vector2(-236, 20), Vector2(212, 70))
+	for i in CAR_COLORS.size():
+		var entry: Array = CAR_COLORS[i]
+		var swatch := _card("", Color(entry[0]), func():
+			_changed("car_color", entry[0])
+			room.set_color(Color(entry[0]))
+			current.text = entry[1])
+		swatch.add_theme_stylebox_override("normal", UI.box(Color(entry[0]), Color.WHITE, 0.08))
+		_place(ui, swatch, Vector2(0.5, 1), Vector2(-476 + i * 120, -130), Vector2(100, 84))
+	_set_screen(holder)
 
 func start_drive(mode: String) -> void:
+	_music(false)
+	get_viewport().scaling_3d_scale = 0.65 if settings.low_graphics else 1.0
 	var d: Node3D = Drive.new()
 	d.mode = mode
 	d.ui_theme = theme_res
 	d.settings = settings
 	d.finished.connect(show_drive_results)
+	d.quit_requested.connect(show_menu)
+	d.restart_requested.connect(start_drive.bind(mode))
 	d.points_changed.connect(func(points):
 		settings.points = points
 		save_settings())
@@ -192,8 +390,9 @@ func show_help() -> void:
 	var p := page("How to play / কীভাবে খেলবেন")
 	var box: VBoxContainer = p[1]
 	button(box, "Menu", show_menu)
-	label(box, "Hold the phone like a steering wheel and tilt it to steer. Tap CENTRE to set the straight-ahead position, or WHEEL to use the on-screen wheel instead. Fasten the BELT first. Gears are on the left, pedals on the right. You start with 100 points and lose 1 for each mistake; at 0 the game is over. Hold BRAKE, tap D, release the handbrake (P) H, then press GAS. The phone vibrates if you leave your lane or the road. END finishes the session.")
-	label(box, "ফোনটা স্টিয়ারিংয়ের মতো ধরে কাত করে গাড়ি ঘোরান। CENTRE চাপলে বর্তমান অবস্থান সোজা ধরা হবে। WHEEL চাপলে স্ক্রিনের স্টিয়ারিং পাবেন। আগে BELT চেপে সিট বেল্ট বাঁধুন। গিয়ার বামে, প্যাডেল ডানে। ১০০ পয়েন্ট দিয়ে শুরু, প্রতি ভুলে ১ কাটা যায়, শূন্য হলে খেলা শেষ। BRAKE চেপে ধরে D দিন, হ্যান্ডব্রেক (P) H ছাড়ুন, তারপর GAS চাপুন। লেন বা রাস্তা ছাড়লে ফোন কাঁপবে। END চাপলে সেশন শেষ।")
+	label(box, "PAUSE stops the game. Set tilt sensitivity in SETTINGS.")
+	label(box, "Hold the phone like a steering wheel and tilt it to steer. Tap CENTRE to set the straight-ahead position, or WHEEL to use the on-screen wheel instead. Fasten the BELT first. Gears are on the left, pedals on the right. You start with 100 points and lose 1 for each mistake; at 0 the game is over. Hold BRAKE, tap D, release the handbrake (P) H, then press GAS. The phone vibrates if you leave your lane or the road. PAUSE, then FINISH DRIVE, ends the session.")
+	label(box, "ফোনটা স্টিয়ারিংয়ের মতো ধরে কাত করে গাড়ি ঘোরান। CENTRE চাপলে বর্তমান অবস্থান সোজা ধরা হবে। WHEEL চাপলে স্ক্রিনের স্টিয়ারিং পাবেন। আগে BELT চেপে সিট বেল্ট বাঁধুন। গিয়ার বামে, প্যাডেল ডানে। ১০০ পয়েন্ট দিয়ে শুরু, প্রতি ভুলে ১ কাটা যায়, শূন্য হলে খেলা শেষ। BRAKE চেপে ধরে D দিন, হ্যান্ডব্রেক (P) H ছাড়ুন, তারপর GAS চাপুন। লেন বা রাস্তা ছাড়লে ফোন কাঁপবে। PAUSE চেপে FINISH DRIVE দিলে সেশন শেষ।")
 	label(box, "Parking: stop in the yellow bay facing sideways, select P and apply the handbrake.\nপার্কিং: হলুদ ঘরে গাড়ি থামান, P দিন এবং হ্যান্ডব্রেক লাগান।")
 	_set_screen(p[0])
 
@@ -206,6 +405,9 @@ func _smoke() -> void:
 		if q.size() < 7 or q[5] < 0 or q[5] >= q[4].size():
 			print("SMOKE FAIL question ", q[2])
 			failed = true
+	show_splash()
+	show_menu()
+	show_garage()
 	for m in ["beginner", "city", "night", "parking", "motorway"]:
 		start_drive(m)
 		for i in 120:
@@ -229,3 +431,32 @@ func _smoke() -> void:
 		failed = true
 	print("SMOKE FAILED" if failed else "SMOKE PASSED")
 	get_tree().quit(1 if failed else 0)
+
+# Renders screens to PNG files for checking the look (used on the build server).
+func _shots(folder: String) -> void:
+	show_splash()
+	await get_tree().create_timer(1.0).timeout
+	await _shot(folder, "a-splash")
+	show_menu()
+	await _shot(folder, "b-menu")
+	show_garage()
+	await _shot(folder, "c-garage")
+	show_settings()
+	await _shot(folder, "d-settings")
+	start_drive("motorway")
+	for spot in [["e-ramp", Vector2(164.5, 10)], ["f-motorway", Vector2(170, 180)], ["g-motorway-far", Vector2(170, 470)], ["h-motorway-end", Vector2(170, 555)]]:
+		screen.pos = spot[1]
+		screen.heading = PI
+		screen.speed = 0.0
+		for i in 20:
+			await get_tree().process_frame
+		await _shot(folder, spot[0])
+	screen.hud._press("pause")
+	await _shot(folder, "i-pause")
+	get_tree().quit()
+
+func _shot(folder: String, shot: String) -> void:
+	for i in 30:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [folder, shot])

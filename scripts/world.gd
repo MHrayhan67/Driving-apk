@@ -98,7 +98,7 @@ const WALLS := ["#f7f3e8", "#f2c14e", "#e9a6a0", "#a9c9e0", "#f4efe2", "#e8b77a"
 const ROOFS := ["#b5523b", "#a8442f", "#c0663f"]
 
 func sky() -> void:
-	var m := ball_mesh(380, 760)
+	var m := ball_mesh(1100, 2200)
 	m.radial_segments = 24
 	m.rings = 14
 	m.flip_faces = true
@@ -187,14 +187,69 @@ func countryside() -> void:
 		if at.x > 150 and at.x < 196:
 			continue
 		tree(at, [0, 0, 1, 3][rng.randi() % 4])
-	for i in 18:
-		var a := i * TAU / 18
-		var at := Vector3(cos(a), 0, sin(a)) * rng.randf_range(285, 320)
-		var w := rng.randf_range(90, 140)
-		add(taper_mesh(w, w, w * 0.15, w * 0.15, rng.randf_range(18, 42)), at + Vector3(0, -1, 0), Color("#6f8f5a") if i % 2 == 0 else Color("#8a9a62"), GRASS, false, -a)
+	for i in 28:
+		var a := i * TAU / 28
+		var at := Vector3(cos(a), 0, sin(a)) * rng.randf_range(760, 860)
+		var w := rng.randf_range(220, 330)
+		# keep the hills well away from the motorway
+		if absf(at.x - 175) < w / 2 + 70:
+			continue
+		add(taper_mesh(w, w, w * 0.15, w * 0.15, rng.randf_range(45, 100)), at + Vector3(0, -1, 0), Color("#6f8f5a") if i % 2 == 0 else Color("#8a9a62"), GRASS, false, -a)
 	for i in 26:
 		var a := i * TAU / 26 + 0.07
 		var at := Vector3(cos(a), 0, sin(a)) * rng.randf_range(160, 180)
 		if at.x > 145 and at.x < 200:
 			continue
 		house(at, rng.randf_range(6, 9), rng.randf_range(6, 9), rng.randf_range(3.5, 6.5))
+
+func motorway_scenery() -> void:
+	for k in range(-590, 591, 13):
+		tree(Vector3(197 + rng.randf_range(0, 12), 0, k), [0, 0, 1, 3][rng.randi() % 4])
+		if absi(k) > 150:
+			tree(Vector3(151 - rng.randf_range(0, 12), 0, k), [0, 0, 2, 3][rng.randi() % 4])
+	for k in range(-560, 561, 70):
+		house(Vector3(228 + rng.randf_range(0, 25), 0, k), 9, 11, rng.randf_range(4, 7))
+		if absi(k) > 180:
+			house(Vector3(122 - rng.randf_range(0, 25), 0, k + 30), 9, 11, rng.randf_range(4, 7))
+	for k in range(-600, 601, 90):
+		for x in [118.0, 262.0]:
+			add(taper_mesh(90, 120, 20, 30, 22), Vector3(x + (x - 175) * 0.7, -1, k), Color("#7e9658"), GRASS)
+	for z in [-330.0, 330.0]:  # road bridges
+		box(Vector3(46, 1.0, 9), Vector3(177.5, 7.0, z), Color("#c9c2b4"))
+		box(Vector3(46, 0.9, 0.3), Vector3(177.5, 7.9, z - 4.4), Color("#8f959b"))
+		box(Vector3(46, 0.9, 0.3), Vector3(177.5, 7.9, z + 4.4), Color("#8f959b"))
+		for x in [160.0, 177.5, 195.0]:
+			box(Vector3(1.0, 7.0, 6), Vector3(x, 3.5, z), Color("#b7b0a2"))
+
+# The player car and the traffic cars.
+func car_model(parent: Node3D, color: Color) -> Node3D:
+	var n := Node3D.new()
+	parent.add_child(n)
+	var paint := mat(color)
+	var shine := mat(color.lightened(0.18))
+	var glass := mat(Color("#1b2f45"))
+	var dark := mat(Color("#101113"))
+	var chrome := mat(Color("#d5dade"))
+	node(n, box_mesh(Vector3(2.1, 0.02, 4.55)), Vector3(0, 0.03, 0), mat(Color("#232427")))
+	node(n, box_mesh(Vector3(1.86, 0.4, 4.2)), Vector3(0, 0.56, 0), paint)
+	node(n, box_mesh(Vector3(1.94, 0.14, 3.4)), Vector3(0, 0.36, 0), dark)
+	node(n, taper_mesh(1.86, 4.2, 1.6, 3.75, 0.2), Vector3(0, 0.76, 0), shine)
+	var cabin := node(n, taper_mesh(1.6, 2.4, 1.3, 1.15, 0.5, 0.2), Vector3(0, 0.95, 0.2), glass)
+	var roof := node(n, taper_mesh(1.34, 1.2, 1.16, 0.95, 0.08), Vector3(0, 1.45, 0.4), paint)
+	n.set_meta("roof", [cabin, roof])
+	node(n, box_mesh(Vector3(0.22, 0.015, 1.4)), Vector3(0, 0.965, -1.15), chrome)
+	node(n, box_mesh(Vector3(1.7, 0.06, 0.34)), Vector3(0, 1.12, 1.9), dark)
+	for x in [-0.6, 0.6]:
+		node(n, box_mesh(Vector3(0.1, 0.16, 0.2)), Vector3(x, 1.02, 1.9), dark)
+	for x in [-0.86, 0.86]:
+		for z in [-1.38, 1.38]:
+			for part in [[0.4, 0.27, dark], [0.25, 0.29, chrome], [0.08, 0.31, dark]]:
+				var w := node(n, cyl_mesh(part[0], part[0], part[1], 18), Vector3(x, 0.4, z), part[2])
+				w.rotation.z = PI / 2
+		node(n, box_mesh(Vector3(0.22, 0.13, 0.12)), Vector3(x * 1.14, 1.03, -0.8), paint)
+	for x in [-0.62, 0.62]:
+		node(n, box_mesh(Vector3(0.46, 0.12, 0.06)), Vector3(x, 0.7, -2.11), mat(Color("#fff8d6"), PLAIN, true))
+		node(n, box_mesh(Vector3(0.5, 0.12, 0.06)), Vector3(x, 0.72, 2.11), mat(Color("#d01212"), PLAIN, true))
+	node(n, box_mesh(Vector3(0.56, 0.16, 0.04)), Vector3(0, 0.55, 2.12), mat(Color("#f4f4f4"), PLAIN, true))
+	node(n, box_mesh(Vector3(0.9, 0.2, 0.05)), Vector3(0, 0.52, -2.12), dark)
+	return n

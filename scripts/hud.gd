@@ -21,10 +21,11 @@ static func roll_of(g: Vector3) -> float:
 	return atan2(g.x, Vector2(g.y, g.z).length())
 
 # Phone tilt (gravity in screen coordinates) to a steering value from -1 (left) to 1 (right).
-static func tilt_steer(g: Vector3, neutral: float, invert: bool) -> float:
+static func tilt_steer(g: Vector3, neutral: float, invert: bool, sensitivity := 4.0) -> float:
 	var angle := roll_of(g) - neutral
-	var amount := clampf((absf(angle) - deg_to_rad(2.0)) / deg_to_rad(32.0), 0.0, 1.0)
-	return amount * signf(angle) * (-1.0 if invert else 1.0)
+	var full := deg_to_rad(lerpf(80.0, 28.0, clampf((sensitivity - 1.0) / 9.0, 0.0, 1.0)))
+	var amount := clampf((absf(angle) - deg_to_rad(3.0)) / full, 0.0, 1.0)
+	return pow(amount, 1.35) * signf(angle) * (-1.0 if invert else 1.0)
 
 func gravity() -> Vector3:
 	var g := Input.get_gravity()
@@ -46,7 +47,7 @@ func buttons() -> Dictionary:
 		"left": Rect2(440, h - 100, 90, 84),
 		"hazard": Rect2(540, h - 100, 90, 84),
 		"right": Rect2(640, h - 100, 90, 84),
-		"end": Rect2(w - 106, 16, 90, 64),
+		"pause": Rect2(w - 106, 16, 90, 64),
 		"camera": Rect2(w - 206, 16, 90, 64),
 		"lights": Rect2(w - 306, 16, 90, 64),
 		"horn": Rect2(w - 406, 16, 90, 64),
@@ -62,7 +63,28 @@ func buttons() -> Dictionary:
 		i += 1
 	return b
 
+func pause_buttons() -> Dictionary:
+	var c := size / 2
+	var b := {}
+	var i := 0
+	for key in ["resume", "restart", "less", "finish", "quit"]:
+		b[key] = Rect2(c.x - 200, c.y - 210 + i * 88, 400, 72)
+		i += 1
+	b["less"] = Rect2(c.x - 200, c.y - 34, 196, 72)
+	b["more"] = Rect2(c.x + 4, c.y - 34, 196, 72)
+	b["finish"] = Rect2(c.x - 200, c.y + 54, 400, 72)
+	b["quit"] = Rect2(c.x - 200, c.y + 142, 400, 72)
+	return b
+
 func _input(event: InputEvent) -> void:
+	if drive.paused:
+		if event is InputEventScreenTouch and event.pressed:
+			var p := pause_buttons()
+			for key in p:
+				if p[key].has_point(event.position):
+					_press(key)
+					return
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var b := buttons()
@@ -88,7 +110,16 @@ func _press(key: String) -> void:
 		"right": drive.set_indicator(1)
 		"hazard", "lights", "engine", "camera", "handbrake", "belt": drive.toggle(key)
 		"horn": drive.horn()
-		"end": drive.finish.call_deferred()
+		"pause":
+			drive.paused = true
+			touches.clear()
+			drive.sounds.play("click")
+		"resume": drive.paused = false
+		"restart": drive.restart_requested.emit.call_deferred()
+		"finish": drive.finish.call_deferred()
+		"quit": drive.quit_requested.emit.call_deferred()
+		"less": drive.settings["sensitivity"] = maxf(1.0, drive.settings.get("sensitivity", 4.0) - 1.0)
+		"more": drive.settings["sensitivity"] = minf(10.0, drive.settings.get("sensitivity", 4.0) + 1.0)
 		"steering": drive.settings["tilt"] = not drive.settings.get("tilt", true)
 		"centre":
 			neutral = roll_of(gravity())
@@ -97,8 +128,8 @@ func _press(key: String) -> void:
 func _process(delta: float) -> void:
 	var held := touches.values()
 	if tilting():
-		var target := tilt_steer(gravity(), neutral, drive.settings.get("invert", false))
-		wheel_angle = lerpf(wheel_angle, target * 2.4, minf(1.0, delta * 10.0))
+		var target := tilt_steer(gravity(), neutral, drive.settings.get("invert", false), drive.settings.get("sensitivity", 4.0))
+		wheel_angle = lerpf(wheel_angle, target * 2.4, minf(1.0, delta * 6.0))
 	elif not "wheel" in held:
 		wheel_angle = move_toward(wheel_angle, 0.0, delta * 5.0)
 	drive.steer_input = wheel_angle / 2.4
@@ -110,17 +141,34 @@ func _process(delta: float) -> void:
 func _text(pos: Vector2, text: String, font_size := 22, color := Color.WHITE, width := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	draw_string(get_theme_default_font(), pos, text, align, width, font_size, color)
 
+var styles := {}
+
 func _button(rect: Rect2, text: String, color: Color, font_size := 24) -> void:
-	draw_rect(rect, color)
-	draw_rect(rect, Color(1, 1, 1, 0.6), false, 2.0)
+	var key := color.to_html()
+	if not styles.has(key):
+		var style := StyleBoxFlat.new()
+		style.bg_color = color
+		style.border_color = Color(color.lightened(0.55), 0.95)
+		style.set_border_width_all(2)
+		style.border_width_bottom = 5
+		style.set_corner_radius_all(16)
+		style.shadow_color = Color(0, 0, 0, 0.35)
+		style.shadow_size = 6
+		styles[key] = style
+	draw_style_box(styles[key], rect)
+	draw_rect(Rect2(rect.position + Vector2(10, 5), Vector2(rect.size.x - 20, minf(14.0, rect.size.y * 0.18))), Color(1, 1, 1, 0.09))
 	_text(Vector2(rect.position.x, rect.get_center().y + font_size * 0.35), text, font_size, Color.WHITE, rect.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw() -> void:
-	var off := Color(0.05, 0.08, 0.12, 0.65)
+	var off := Color(0.04, 0.08, 0.16, 0.72)
 	var b := buttons()
 	var blink: bool = fmod(drive.clock, 0.8) < 0.4
-	_button(b.accel, "GAS", Color(0.1, 0.6, 0.25, 0.75))
-	_button(b.brake, "BRAKE", Color(0.75, 0.15, 0.15, 0.75))
+	_button(b.accel, "GAS", Color(0.05, 0.65, 0.35, 0.55 + 0.4 * drive.throttle), 30)
+	for k in 5:
+		draw_rect(Rect2(b.accel.position + Vector2(28, 40 + k * 34), Vector2(b.accel.size.x - 56, 8)), Color(1, 1, 1, 0.25))
+	_button(b.brake, "BRAKE", Color(0.85, 0.12, 0.16, 0.55 + 0.4 * drive.brake), 30)
+	for k in 3:
+		draw_rect(Rect2(b.brake.position + Vector2(30, 40 + k * 24), Vector2(b.brake.size.x - 60, 8)), Color(1, 1, 1, 0.25))
 	for g in ["P", "R", "N", "D"]:
 		_button(b[g], g, Color(0.9, 0.6, 0.0, 0.9) if drive.gear == g else off, 34)
 	_button(b.handbrake, "(P) H", Color(0.8, 0.1, 0.1, 0.85) if drive.handbrake else off)
@@ -132,7 +180,7 @@ func _draw() -> void:
 	_button(b.horn, "HORN", off)
 	_button(b.engine, "ON" if drive.engine else "OFF", off if drive.engine else Color(0.8, 0.1, 0.1, 0.85))
 	_button(b.camera, "CAM", off)
-	_button(b.end, "END", Color(0.6, 0.1, 0.1, 0.85))
+	_button(b.pause, "II", Color(0.95, 0.45, 0.05, 0.9), 30)
 
 	_button(b.steering, "TILT" if tilting() else "WHEEL", Color(0.1, 0.35, 0.8, 0.9))
 	if b.has("centre"):
@@ -147,15 +195,30 @@ func _draw() -> void:
 	draw_circle(c, radius * 0.26, Color("#333a45"))
 	draw_circle(c + Vector2.from_angle(wheel_angle - PI / 2) * radius, radius * 0.09, Color("#ffd166"))
 
-	draw_rect(Rect2(16, 16, 330, 170), off)
-	_text(Vector2(30, 82), "%d" % roundi(absf(drive.speed) * 3.6), 64)
-	_text(Vector2(34, 110), "km/h", 20)
-	draw_circle(Vector2(210, 66), 40, Color("#d62828"))
-	draw_circle(Vector2(210, 66), 31, Color.WHITE)
-	_text(Vector2(170, 77), str(drive.speed_limit()), 30, Color.BLACK, 80, HORIZONTAL_ALIGNMENT_CENTER)
-	_text(Vector2(275, 82), drive.gear, 56, Color("#ffd166"))
-	_text(Vector2(30, 142), "Points %d    %.2f km" % [drive.score, drive.distance / 1000.0], 22)
-	_text(Vector2(30, 172), "Fuel %d%%  Engine %s  Light %s" % [int(drive.fuel), "ON" if drive.engine else "OFF", "ON" if drive.lights else "OFF"], 19)
+	var panel: StyleBoxFlat = styles.get("panel")
+	if panel == null:
+		panel = StyleBoxFlat.new()
+		panel.bg_color = off
+		panel.border_color = Color("#19d3ff")
+		panel.border_width_left = 4
+		panel.set_corner_radius_all(18)
+		styles["panel"] = panel
+	draw_style_box(panel, Rect2(16, 16, 330, 170))
+	var kmh: float = absf(drive.speed) * 3.6
+	var limit: int = drive.speed_limit()
+	var gauge := Vector2(90, 80)
+	draw_arc(gauge, 52, PI * 0.75, PI * 2.25, 48, Color(1, 1, 1, 0.15), 9, true)
+	var sweep := PI * 1.5 * clampf(kmh / 160.0, 0.0, 1.0)
+	if sweep > 0.02:
+		draw_arc(gauge, 52, PI * 0.75, PI * 0.75 + sweep, 48, Color("#ff3b3b") if kmh > limit + 3 else Color("#19d3ff"), 9, true)
+	_text(Vector2(30, 94), "%d" % roundi(kmh), 40, Color.WHITE, 120, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(30, 118), "km/h", 17, Color("#8ba0bf"), 120, HORIZONTAL_ALIGNMENT_CENTER)
+	draw_circle(Vector2(202, 72), 36, Color("#d62828"))
+	draw_circle(Vector2(202, 72), 28, Color.WHITE)
+	_text(Vector2(162, 82), str(limit), 27, Color.BLACK, 80, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(272, 90), drive.gear, 56, Color("#ffb020"))
+	_text(Vector2(30, 148), "Points %d    %.2f km" % [drive.score, drive.distance / 1000.0], 22, Color("#5ff2a8"))
+	_text(Vector2(30, 176), "Fuel %d%%  Engine %s  Light %s" % [int(drive.fuel), "ON" if drive.engine else "OFF", "ON" if drive.lights else "OFF"], 18)
 
 	if message_time > 0:
 		var x := 362.0
@@ -164,3 +227,14 @@ func _draw() -> void:
 		var area := font.get_multiline_string_size(message, HORIZONTAL_ALIGNMENT_CENTER, width - 20, 22)
 		draw_rect(Rect2(x, 92, width, area.y + 20), Color(0.45, 0.05, 0.05, 0.85) if message.begins_with("-") else Color(0.05, 0.2, 0.35, 0.85))
 		draw_multiline_string(font, Vector2(x + 10, 92 + 10 + font.get_ascent(22)), message, HORIZONTAL_ALIGNMENT_CENTER, width - 20, 22)
+
+	if drive.paused:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.03, 0.08, 0.82))
+		_text(Vector2(0, size.y / 2 - 250), "PAUSED", 48, Color("#19d3ff"), size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		var p := pause_buttons()
+		_button(p.resume, "RESUME", Color(0.05, 0.6, 0.4, 0.95), 28)
+		_button(p.restart, "RESTART", Color(0.08, 0.25, 0.5, 0.95), 28)
+		_button(p.less, "TILT  -", Color(0.08, 0.25, 0.5, 0.95))
+		_button(p.more, "TILT  +  (%d)" % int(drive.settings.get("sensitivity", 4.0)), Color(0.08, 0.25, 0.5, 0.95))
+		_button(p.finish, "FINISH DRIVE", Color(0.85, 0.4, 0.05, 0.95), 28)
+		_button(p.quit, "MAIN MENU", Color(0.55, 0.1, 0.12, 0.95), 28)
