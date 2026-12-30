@@ -1,6 +1,7 @@
 name: Build APK
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
@@ -73,6 +74,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: report, path: report }
+      - name: Save test report to the test-report branch
+        if: always()
+        run: |
+          cd report
+          grep -E "godot|FATAL|SCRIPT ERROR" logcat.txt | tail -100 > godot-log.txt || true
+          rm -f logcat.txt
+          git init -q -b test-report
+          git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Test report for build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" test-report
   release:
     needs: [build, emulator]
     runs-on: ubuntu-latest
