@@ -42,7 +42,7 @@ var done := false
 
 func _ready() -> void:
 	theme = app.theme_res
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if exam:
 		queue = Q.duplicate()
 		queue.shuffle()

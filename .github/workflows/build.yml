@@ -78,7 +78,7 @@ jobs:
         if: always()
         run: |
           cd report
-          grep -E "godot|FATAL|SCRIPT ERROR" logcat.txt | tail -100 > godot-log.txt || true
+          grep -E "godot|FATAL|SCRIPT ERROR" logcat.txt | head -80 > godot-log.txt || true
           rm -f logcat.txt
           git init -q -b test-report
           git add -A

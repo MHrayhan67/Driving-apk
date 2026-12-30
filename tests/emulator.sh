@@ -5,6 +5,7 @@ PKG=com.mhrayhan.portugaldriving
 mkdir -p report
 adb install -r build/PortugalDrivingMaster.apk || exit 1
 adb logcat -c
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1
 sleep 45
 adb exec-out screencap -p > report/1-menu.png
@@ -14,9 +15,22 @@ read W H <<< "$size"
 adb shell input tap $((W * 3 / 4)) $((H * 185 / 720))
 sleep 30
 adb exec-out screencap -p > report/2-driving.png
+# back to menu, then theory practice and answer a question
+adb shell input keyevent KEYCODE_BACK
+sleep 8
+adb shell input tap $((W / 4)) $((H * 299 / 720))
+sleep 8
+adb exec-out screencap -p > report/3-topics.png
+adb shell input tap $((W / 2)) $((H * 192 / 720))
+sleep 8
+adb shell input tap $((W / 2)) $((H * 285 / 720))
+sleep 3
+adb shell input tap $((W / 2)) $((H * 430 / 720))
+sleep 6
+adb exec-out screencap -p > report/4-question.png
 adb logcat -d > report/logcat.txt
 {
   echo "Android $(adb shell getprop ro.build.version.release) (API $(adb shell getprop ro.build.version.sdk)), $(adb shell getprop ro.product.model), screen ${W}x${H}"
 } > report/device.txt
 adb shell pidof $PKG || { echo "APP NOT RUNNING"; exit 1; }
-if grep -E "FATAL EXCEPTION|SCRIPT ERROR|Fatal signal" report/logcat.txt; then exit 1; fi
+if grep -E "FATAL EXCEPTION|SCRIPT ERROR|Fatal signal|Program linking failed" report/logcat.txt; then exit 1; fi
