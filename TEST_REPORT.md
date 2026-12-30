@@ -1,16 +1,15 @@
-# Test report (30 December 2026)
+# Test report, version 0.2.1 (30 December 2026)
 
 Device: Android 14 (API 34) emulator, x86_64, 2400x1080, ANGLE graphics, on GitHub Actions.
 
 Passed
 - APK build and signature verification.
-- Automated logic test (headless, not on Android): the car drives in all four modes, reverse is refused while moving, speeding is penalised, practice and exam run to the end.
-- Emulator: install, launch, main menu, intermediate driving scene renders, theory topics, answering one question (Bangla text renders).
+- Automated logic tests (headless, not on Android): car drives in all five modes, reverse refused while moving, speeding, lane warning, off-road detection, motorway joining, STOP sign, game over at 0 points, tilt steering sign, theory practice and exam.
+- Emulator: install, launch, menu, town, cockpit, night and motorway scenes render, theory question with Bangla, simulated right tilt turns the steering wheel right.
 
 Not tested
-- A physical phone.
-- Driving by touch (wheel, pedals, gears), sound, night and parking scenes on Android, performance.
-- Most penalties (red light, roundabout, crossings, collisions, parking) have no automated test.
+- A physical phone (only the owner's feedback on 0.1).
+- Actual vibration and sound output, multi-finger driving, driving a whole route, performance and heat on a phone.
+- Red light, roundabout, pedestrian crossing, collision, parking and several other rules have no automated test.
 
-Known limit: on the emulator's older SwiftShader graphics mode the 3D scene did not render (shader limit). It rendered with ANGLE.
-The `test-report` branch holds the screenshots.
+Screenshots are on the `test-report` branch.
