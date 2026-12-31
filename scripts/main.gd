@@ -84,11 +84,12 @@ func page(title: String) -> Array:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 12)
 	scroll.add_child(box)
-	label(box, title, 36, Color.WHITE)
-	var bar := ColorRect.new()
-	bar.color = UI.HOT
-	bar.custom_minimum_size = Vector2(0, 4)
-	box.add_child(bar)
+	if title != "":
+		label(box, title, 36, Color.WHITE)
+		var bar := ColorRect.new()
+		bar.color = UI.HOT
+		bar.custom_minimum_size = Vector2(0, 4)
+		box.add_child(bar)
 	root.modulate.a = 0.0
 	root.ready.connect(func(): root.create_tween().tween_property(root, "modulate:a", 1.0, 0.25))
 	return [root, box]
