@@ -7,8 +7,8 @@ const Showroom = preload("res://scripts/showroom.gd")
 const Sounds = preload("res://scripts/sounds.gd")
 const SAVE := "user://history.json"
 # The owner's name for the start screen and copyright line.
-const OWNER_NAME := ""
-const VERSION := "0.3"
+const OWNER_NAME := "MH Rayhan"
+const VERSION := "0.4"
 const CAR_COLORS := [["#c1121f", "Lisbon Red"], ["#0a58ca", "Atlantic Blue"], ["#046a38", "Douro Green"], ["#f5b700", "Tram Yellow"], ["#e8ecef", "Algarve White"], ["#16181d", "Night Black"], ["#ff6a00", "Sunset Orange"], ["#6a1fb0", "Fado Purple"]]
 
 var sounds: Node
@@ -103,7 +103,7 @@ func label(box: Node, text: String, size := 24, color := Color.WHITE) -> Label:
 	box.add_child(l)
 	return l
 
-func button(box: Node, text: String, action: Callable) -> Button:
+func button(box: Node, text: String, action: Callable, color := Color("#1c3a6b")) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(0, 84 if "\n" in text else 68)
@@ -115,6 +115,7 @@ func button(box: Node, text: String, action: Callable) -> Button:
 	b.pressed.connect(func(): sounds.play("click"))
 	b.pressed.connect(action)
 	box.add_child(b)
+	UI.dress(b, color)
 	return b
 
 func save_settings() -> void:
@@ -142,41 +143,67 @@ func _changed(key: String, value: Variant) -> void:
 func show_settings() -> void:
 	var p := page("SETTINGS  |  সেটিংস")
 	var box: VBoxContainer = p[1]
-	button(box, "BACK", show_menu)
-	label(box, "CONTROLS", 26, UI.ACCENT)
-	_toggle_row(box, "tilt", "Steering", "Tilt the phone", "On-screen wheel")
-	_slider(box, "sensitivity", "Tilt sensitivity / সংবেদনশীলতা", 1.0, 10.0, 1.0)
-	_toggle_row(box, "invert", "Tilt direction", "Reversed", "Normal")
-	_toggle_row(box, "vibrate", "Vibration", "On", "Off")
-	label(box, "SOUND", 26, UI.ACCENT)
-	_toggle_row(box, "sound", "Sound", "On", "Off")
-	_toggle_row(box, "music", "Menu music", "On", "Off")
-	_slider(box, "volume", "Volume", 0.0, 1.0, 0.1)
-	label(box, "DISPLAY", 26, UI.ACCENT)
-	_toggle_row(box, "low_graphics", "Graphics", "Performance (smoother)", "High quality")
-	button(box, "Start camera: %s" % ("Cockpit" if settings.camera == 1 else "Chase"), func():
+	button(box, "◀  BACK  •  ফিরে যান", show_menu, UI.HOT)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 22)
+	box.add_child(columns)
+	var left := VBoxContainer.new()
+	var right := VBoxContainer.new()
+	for side in [left, right]:
+		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		side.add_theme_constant_override("separation", 18)
+		columns.add_child(side)
+	var controls := _panel(left, "CONTROLS  •  কন্ট্রোল")
+	_toggle_row(controls, "tilt", "Tilt steering", "ফোন কাত করে স্টিয়ারিং")
+	_slider(controls, "sensitivity", "Sensitivity / সংবেদনশীলতা", 1.0, 10.0, 1.0)
+	_toggle_row(controls, "invert", "Reverse tilt", "কাতের দিক উল্টানো")
+	_toggle_row(controls, "vibrate", "Vibration", "ভাইব্রেশন")
+	var audio := _panel(right, "SOUND  •  শব্দ")
+	_toggle_row(audio, "sound", "Sound", "সব শব্দ")
+	_toggle_row(audio, "music", "Menu music", "মেনুর মিউজিক")
+	_slider(audio, "volume", "Volume / ভলিউম", 0.0, 1.0, 0.1)
+	var display := _panel(right, "DISPLAY  •  ডিসপ্লে")
+	_toggle_row(display, "low_graphics", "Performance mode", "দুর্বল ফোনের জন্য")
+	button(display, "Start camera:  %s" % ("Cockpit" if settings.camera == 1 else "Chase"), func():
 		_changed("camera", 0 if settings.camera == 1 else 1)
 		show_settings.call_deferred())
-	label(box, "GAME", 26, UI.ACCENT)
-	button(box, "Reset points to 100", func():
+	var game := _panel(left, "GAME  •  খেলা")
+	label(game, "Points now / এখন পয়েন্ট: %d" % int(settings.points), 24, Color("#5ff2a8"))
+	button(game, "Reset points to 100", func():
 		_changed("points", 100)
-		show_settings.call_deferred())
-	label(box, "Points now: %d" % int(settings.points), 22)
+		show_settings.call_deferred(), Color("#8a1f2b"))
 	_set_screen(p[0])
 
-func _toggle_row(box: Node, key: String, title: String, on: String, off: String) -> void:
-	button(box, "%s:  %s" % [title, on if settings[key] else off], func():
-		_changed(key, not settings[key])
-		show_settings.call_deferred())
+func _panel(parent: Node, title: String) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.panel())
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	parent.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	panel.add_child(box)
+	label(box, title, 24, UI.ACCENT)
+	return box
+
+func _toggle_row(box: Node, key: String, title: String, subtitle: String) -> void:
+	var row := UI.Switch.new()
+	row.title = title
+	row.subtitle = subtitle
+	row.on = settings[key]
+	row.flipped.connect(func(value: bool):
+		sounds.play("click")
+		_changed(key, value))
+	box.add_child(row)
 
 func _slider(box: Node, key: String, title: String, low: float, high: float, step: float) -> void:
-	var caption := label(box, "%s:  %s" % [title, str(settings[key])], 24)
+	var caption := label(box, "%s:  %s" % [title, str(settings[key])], 22)
 	var slider := HSlider.new()
 	slider.min_value = low
 	slider.max_value = high
 	slider.step = step
 	slider.value = settings[key]
-	slider.custom_minimum_size = Vector2(0, 56)
+	slider.custom_minimum_size = Vector2(0, 52)
+	UI.dress_slider(slider)
 	slider.value_changed.connect(func(v: float):
 		caption.text = "%s:  %s" % [title, str(snappedf(v, step))]
 		_changed(key, v))
@@ -214,20 +241,14 @@ func _text(text: String, font_size: int, color := Color.WHITE, center := false) 
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
-func _card(text: String, color: Color, action: Callable) -> Button:
+func _card(text: String, color: Color, action: Callable, shine := false) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.add_theme_font_size_override("font_size", 23)
-	b.add_theme_stylebox_override("normal", UI.box(Color(color.darkened(0.55), 0.94), color, 0.08))
-	b.add_theme_stylebox_override("hover", UI.box(color.darkened(0.3), Color.WHITE, 0.08))
-	b.add_theme_stylebox_override("pressed", UI.box(color, Color.WHITE, 0.08))
 	b.pressed.connect(func(): sounds.play("click"))
 	b.pressed.connect(action)
-	b.button_down.connect(func():
-		b.pivot_offset = b.size / 2
-		b.create_tween().tween_property(b, "scale", Vector2(0.95, 0.95), 0.08))
-	b.button_up.connect(func(): b.create_tween().tween_property(b, "scale", Vector2.ONE, 0.12))
+	UI.dress(b, color.darkened(0.35), shine)
 	return b
 
 func show_splash() -> void:
@@ -243,7 +264,7 @@ func show_splash() -> void:
 	_place(mid, _text("DRIVING MASTER", 52, UI.HOT, true), center, Vector2(-500, -16), Vector2(1000, 70))
 	var progress := ProgressBar.new()
 	progress.show_percentage = false
-	progress.add_theme_stylebox_override("background", UI.box(Color("#13203a"), Color("#13203a")))
+	progress.add_theme_stylebox_override("background", UI.box(Color("#13203a"), Color("#2b4c80")))
 	progress.add_theme_stylebox_override("fill", UI.box(UI.ACCENT, UI.ACCENT))
 	_place(mid, progress, center, Vector2(-240, 100), Vector2(480, 18))
 	if OWNER_NAME != "":
@@ -271,9 +292,11 @@ func show_menu() -> void:
 	var side := [["GARAGE\nগ্যারেজ", show_garage], ["SETTINGS\nসেটিংস", show_settings], ["PROGRESS\nঅগ্রগতি", show_history], ["HOW TO PLAY\nকীভাবে খেলবেন", show_help]]
 	for i in side.size():
 		_place(ui, _card(side[i][0], UI.ACCENT, side[i][1]), Vector2(1, 0), Vector2(-236, 84 + i * 90), Vector2(212, 78))
-	var theory := [["THEORY PRACTICE\nথিওরি অনুশীলন", show_theory.bind(false)], ["TIMED EXAM\nসময় ধরে পরীক্ষা", show_theory.bind(true)]]
+	var green := Color("#2ecc71")
+	var gold := Color("#e0a921")
+	var theory := [["EUROPE THEORY\nইউরোপ থিওরি", gold, show_theory.bind(false, true)], ["EUROPE EXAM\nইউরোপ পরীক্ষা", gold, show_theory.bind(true, true)], ["PORTUGAL THEORY\nপর্তুগাল থিওরি", green, show_theory.bind(false, false)], ["PORTUGAL EXAM\nপর্তুগাল পরীক্ষা", green, show_theory.bind(true, false)]]
 	for i in theory.size():
-		_place(ui, _card(theory[i][0], Color("#2ecc71"), theory[i][1]), Vector2.ZERO, Vector2(24, 132 + i * 96), Vector2(270, 84))
+		_place(ui, _card(theory[i][0], theory[i][1], theory[i][2]), Vector2.ZERO, Vector2(24, 132 + i * 94), Vector2(270, 82))
 	var modes := [["BEGINNER\nquiet roads\nনতুন চালক", "beginner", Color("#19d3ff")], ["TOWN\nbusy traffic\nব্যস্ত শহর", "city", Color("#ff7a18")], ["MOTORWAY\nramp and A1\nমোটরওয়ে", "motorway", Color("#3f7bff")], ["NIGHT\nheadlights\nরাতের ড্রাইভ", "night", Color("#a35cff")], ["PARKING\nchallenge\nপার্কিং", "parking", Color("#ffcc00")]]
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
@@ -285,7 +308,7 @@ func show_menu() -> void:
 	row.offset_top = -190
 	row.offset_bottom = -48
 	for m in modes:
-		var card := _card(m[0], m[2], start_drive.bind(m[1]))
+		var card := _card(m[0], m[2], start_drive.bind(m[1]), true)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(card)
 	ui.add_child(row)
@@ -316,7 +339,7 @@ func show_garage() -> void:
 			_changed("car_color", entry[0])
 			room.set_color(Color(entry[0]))
 			current.text = entry[1])
-		swatch.add_theme_stylebox_override("normal", UI.box(Color(entry[0]), Color.WHITE, 0.08))
+		(swatch.get_child(0) as Control).set("color", Color(entry[0]))
 		_place(ui, swatch, Vector2(0.5, 1), Vector2(-476 + i * 120, -130), Vector2(100, 84))
 	_set_screen(holder)
 
@@ -335,8 +358,9 @@ func start_drive(mode: String) -> void:
 		save_settings())
 	_set_screen(d)
 
-func show_theory(exam: bool) -> void:
+func show_theory(exam: bool, europe := false) -> void:
 	var t = Theory.new()
+	t.europe = europe
 	t.app = self
 	t.exam = exam
 	_set_screen(t)
@@ -413,11 +437,20 @@ func _smoke() -> void:
 		for i in 120:
 			await get_tree().physics_frame
 		failed = not screen.self_test() or failed
-	for exam in [false, true]:
-		show_theory(exam)
-		await get_tree().process_frame
-		screen.self_test()
-		await get_tree().process_frame
+	for q in Theory.EU.Q:
+		if q.size() < 8 or q[5] < 0 or q[5] >= q[4].size():
+			print("SMOKE FAIL EU question ", q[2])
+			failed = true
+		for o in q[4]:
+			if not "|" in o:
+				print("SMOKE FAIL EU option ", o)
+				failed = true
+	for europe in [false, true]:
+		for exam in [false, true]:
+			show_theory(exam, europe)
+			await get_tree().process_frame
+			screen.self_test()
+			await get_tree().process_frame
 	show_history()
 	show_help()
 	show_settings()
@@ -443,6 +476,16 @@ func _shots(folder: String) -> void:
 	await _shot(folder, "c-garage")
 	show_settings()
 	await _shot(folder, "d-settings")
+	show_theory(false, true)
+	await _shot(folder, "j-eu-topics")
+	screen._start("Priority", 1)
+	await _shot(folder, "k-eu-question")
+	var answers: Array = screen.find_children("*", "Button", true, false).filter(func(n): return n.has_meta("option") and not n.is_queued_for_deletion())
+	answers[0].pressed.emit()
+	await _shot(folder, "l-eu-answer")
+	start_drive("city")
+	screen.penalty("demo", -1, "Red light. Stop before the white line.", "লাল বাতি অমান্য করেছেন। সাদা দাগের আগে থামুন।")
+	await _shot(folder, "m-mistake")
 	start_drive("motorway")
 	for spot in [["e-ramp", Vector2(164.5, 10)], ["f-motorway", Vector2(170, 180)], ["g-motorway-far", Vector2(170, 470)], ["h-motorway-end", Vector2(170, 555)]]:
 		screen.pos = spot[1]

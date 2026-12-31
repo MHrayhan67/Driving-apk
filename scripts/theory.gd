@@ -86,10 +86,15 @@ const BNQ := [
 "সতর্কতা ত্রিভুজ গাড়ির অন্তত কত পেছনে রাখবেন?",
 "সিট বেল্ট কখন বাধ্যতামূলক?",
 ]
+const EU := preload("res://scripts/theory_eu.gd")
+const UI := preload("res://scripts/ui.gd")
+const TOPICS_BN := {"Speed": "গতি", "Motorway": "মোটরওয়ে", "Alcohol": "অ্যালকোহল", "Priority": "অগ্রাধিকার", "Road signs": "সাইন", "Roundabouts": "রাউন্ডঅ্যাবাউট", "Parking": "পার্কিং", "Overtaking": "ওভারটেক", "Pedestrians": "পথচারী", "Safety": "নিরাপত্তা", "EU basics": "সাধারণ EU নিয়ম", "Lanes": "লেন", "Cyclists": "সাইকেল", "Tunnels": "টানেল", "Rail crossings": "রেল ক্রসিং", "Equipment": "সরঞ্জাম", "Winter": "শীতকাল", "Environment": "পরিবেশ ও টোল", "Lights": "বাতি", "Accidents": "দুর্ঘটনা"}
 const TOPICS := {"Velocidade": "Speed", "Autoestrada": "Motorway", "Álcool": "Alcohol", "Prioridade": "Priority", "Sinais": "Road signs", "Rotundas": "Roundabouts", "Estacionamento": "Parking", "Ultrapassagem": "Overtaking", "Peões": "Pedestrians", "Segurança": "Safety"}
 
 var app
 var exam := false
+var europe := false
+var bank: Array = []
 var queue: Array = []
 var index := 0
 var right := 0
@@ -98,13 +103,36 @@ var time_left := 900.0
 var clock: Label = null
 var done := false
 
+# Both question sets in one shape.
+static func build(eu: bool) -> Array:
+	var out: Array = []
+	if eu:
+		for q in EU.Q:
+			var opts: Array = []
+			for o in q[4]:
+				opts.append(o.replace("|", "\n"))
+			out.append({"topic": q[0], "level": q[1], "en": q[2], "bn": q[3], "pt": "", "opts": opts, "correct": q[5], "why": q[6], "whybn": q[7], "sign": q[8] if q.size() > 8 else ""})
+	else:
+		for i in Q.size():
+			var q: Array = Q[i]
+			var opts: Array = []
+			for o in q[4]:
+				opts.append(o[1] if o[0] == o[1] else "%s   (PT: %s)" % [o[1], o[0]])
+			out.append({"topic": TOPICS.get(q[0], q[0]), "level": q[1], "en": q[3], "bn": BNQ[i], "pt": q[2], "opts": opts, "correct": q[5], "why": WHY[i], "whybn": q[6], "sign": q[7] if q.size() > 7 else ""})
+	return out
+
+func _exam_size() -> int:
+	return 30 if europe else 20
+
 func _ready() -> void:
 	theme = app.theme_res
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bank = build(europe)
 	if exam:
-		queue = Q.duplicate()
+		time_left = _exam_size() * 45.0
+		queue = bank.duplicate()
 		queue.shuffle()
-		queue = queue.slice(0, 20)
+		queue = queue.slice(0, _exam_size())
 		_question()
 	else:
 		_topics()
@@ -116,7 +144,7 @@ func _process(delta: float) -> void:
 	if time_left <= 0:
 		_finish()
 	elif is_instance_valid(clock):
-		clock.text = "Time: %02d:%02d" % [int(time_left) / 60, int(time_left) % 60]
+		clock.text = "Time / সময়  %02d:%02d" % [int(time_left) / 60, int(time_left) % 60]
 
 func _page(title: String) -> VBoxContainer:
 	for c in get_children():
@@ -126,20 +154,48 @@ func _page(title: String) -> VBoxContainer:
 	add_child(p[0])
 	return p[1]
 
+func _grid(box: Node, columns: int) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = columns
+	g.add_theme_constant_override("h_separation", 16)
+	g.add_theme_constant_override("v_separation", 14)
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(g)
+	return g
+
 func _topics() -> void:
-	var box := _page("Topics")
-	app.button(box, "Menu", app.show_menu)
-	app.button(box, "All questions", _start.bind("", 0))
+	var box := _page("EUROPE THEORY  |  ইউরোপ থিওরি" if europe else "PORTUGAL THEORY  |  পর্তুগাল থিওরি")
+	app.label(box, "%d unofficial practice questions. National rules differ and change.\nঅনানুষ্ঠানিক অনুশীলন প্রশ্ন। দেশভেদে নিয়ম আলাদা ও বদলায়।" % bank.size(), 20, Color("#8ba0bf"))
+	var top := _grid(box, 3)
+	app.button(top, "MENU\nমেনু", app.show_menu, UI.HOT)
+	app.button(top, "ALL QUESTIONS\nসব প্রশ্ন", _start.bind("", 0), Color("#1f9d63"))
+	app.button(top, "RULE BOOK\nনিয়মের বই", _book, Color("#2563c9"))
+	var levels := _grid(box, 3)
 	for level in [1, 2, 3]:
-		app.button(box, "Level: %s" % ["Beginner", "Intermediate", "Advanced"][level - 1], _start.bind("", level))
+		app.button(levels, ["BEGINNER\nসহজ", "INTERMEDIATE\nমাঝারি", "ADVANCED\nকঠিন"][level - 1], _start.bind("", level))
+	var grid := _grid(box, 3)
 	var seen: Array = []
-	for q in Q:
-		if not q[0] in seen:
-			seen.append(q[0])
-			app.button(box, TOPICS.get(q[0], q[0]), _start.bind(q[0], 0))
+	for q in bank:
+		if not q.topic in seen:
+			seen.append(q.topic)
+			app.button(grid, "%s\n%s" % [q.topic, TOPICS_BN.get(q.topic, "")], _start.bind(q.topic, 0))
+
+# Every question with its answer, for reading.
+func _book() -> void:
+	var box := _page("RULE BOOK  |  নিয়মের বই")
+	app.button(box, "BACK / ফিরে যান", _topics, UI.HOT)
+	var seen: Array = []
+	for q in bank:
+		if not q.topic in seen:
+			seen.append(q.topic)
+	for topic in seen:
+		app.label(box, "%s  •  %s" % [topic.to_upper(), TOPICS_BN.get(topic, "")], 28, UI.ACCENT)
+		for q in bank:
+			if q.topic == topic:
+				app.label(box, "%s\n✔ %s\n%s\n%s" % [q.en, q.opts[q.correct].replace("\n", "  •  "), q.why, q.whybn], 21)
 
 func _start(topic: String, level: int) -> void:
-	queue = Q.filter(func(q): return (topic == "" or q[0] == topic) and (level == 0 or q[1] == level))
+	queue = bank.filter(func(q): return (topic == "" or q.topic == topic) and (level == 0 or q.level == level))
 	queue.shuffle()
 	index = 0
 	right = 0
@@ -147,34 +203,38 @@ func _start(topic: String, level: int) -> void:
 	_question()
 
 func _question() -> void:
-	var q: Array = queue[index]
-	var box := _page("%d/%d  %s" % [index + 1, queue.size(), TOPICS.get(q[0], q[0])])
+	var q: Dictionary = queue[index]
+	var box := _page("%d / %d   %s  •  %s" % [index + 1, queue.size(), q.topic, TOPICS_BN.get(q.topic, "")])
 	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 20)
 	box.add_child(top)
-	app.button(top, "Exit", app.show_menu)
+	var leave: Button = app.button(top, "EXIT", app.show_menu, UI.HOT)
+	leave.size_flags_horizontal = 0
+	leave.custom_minimum_size = Vector2(180, 60)
 	if exam:
-		clock = app.label(top, "")
-	if q.size() > 7:
+		clock = app.label(top, "", 26, UI.ACCENT)
+	if q.sign != "":
 		var sign_view := SignView.new()
-		sign_view.kind = q[7]
-		sign_view.custom_minimum_size = Vector2(0, 130)
+		sign_view.kind = q.sign
+		sign_view.custom_minimum_size = Vector2(0, 134)
 		box.add_child(sign_view)
-	app.label(box, q[3], 30)
-	app.label(box, BNQ[Q.find(q)], 26, Color("#ffd166"))
-	app.label(box, "PT: " + q[2], 20, Color("#9fb3c8"))
-	var order: Array = range(q[4].size())
+	app.label(box, q.en, 30)
+	app.label(box, q.bn, 26, Color("#ffd166"))
+	if q.pt != "":
+		app.label(box, "PT: " + q.pt, 20, Color("#9fb3c8"))
+	var order: Array = range(q.opts.size())
 	order.shuffle()
 	var buttons: Array = []
 	for i in order:
-		var b: Button = app.button(box, q[4][i][1] if q[4][i][0] == q[4][i][1] else "%s   (PT: %s)" % [q[4][i][1], q[4][i][0]], func(): pass)
+		var b: Button = app.button(box, q.opts[i], func(): pass)
 		b.set_meta("option", i)
 		buttons.append(b)
 	for b in buttons:
 		b.pressed.connect(_answer.bind(b, buttons))
 
 func _answer(chosen: Button, buttons: Array) -> void:
-	var q: Array = queue[index]
-	var ok: bool = chosen.get_meta("option") == q[5]
+	var q: Dictionary = queue[index]
+	var ok: bool = chosen.get_meta("option") == q.correct
 	if ok:
 		right += 1
 	else:
@@ -182,17 +242,21 @@ func _answer(chosen: Button, buttons: Array) -> void:
 	if exam:
 		_next()
 		return
+	app.sounds.play("success" if ok else "penalty")
 	for b in buttons:
 		b.disabled = true
-		if b.get_meta("option") == q[5]:
-			b.add_theme_color_override("font_disabled_color", Color("#6ee7a0"))
+		if b.get_meta("option") == q.correct:
+			b.set_meta("tint", Color("#12a35a"))
 		elif b == chosen:
-			b.add_theme_color_override("font_disabled_color", Color("#ff6b6b"))
+			b.set_meta("tint", Color("#c42b35"))
+		b.queue_redraw()
 	var box: Node = chosen.get_parent()
-	app.label(box, "Correct!" if ok else "Wrong", 28, Color("#6ee7a0") if ok else Color("#ff6b6b"))
-	app.label(box, WHY[Q.find(q)], 24)
-	app.label(box, q[6], 24, Color("#ffd166"))
-	app.button(box, "Next", _next)
+	app.label(box, "✔ CORRECT  •  সঠিক" if ok else "✘ WRONG  •  ভুল হয়েছে", 34, Color("#6ee7a0") if ok else Color("#ff6b6b"))
+	if not ok:
+		app.label(box, "Right answer / সঠিক উত্তর:  " + q.opts[q.correct].replace("\n", "  •  "), 24, Color("#6ee7a0"))
+	app.label(box, q.why, 24)
+	app.label(box, q.whybn, 24, Color("#ffd166"))
+	app.button(box, "NEXT  •  পরের প্রশ্ন", _next, Color("#1f9d63"))
 	var scroll: ScrollContainer = box.get_parent()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -209,24 +273,27 @@ func _next() -> void:
 func _finish() -> void:
 	done = true
 	var total: int = queue.size()
-	app.add_history("Theory exam" if exam else "Theory practice", "%d/%d" % [right, total])
-	var box := _page("Score: %d/%d" % [right, total])
-	app.button(box, "Menu", app.show_menu)
+	app.add_history(("Europe " if europe else "Portugal ") + ("exam" if exam else "practice"), "%d/%d" % [right, total])
+	var box := _page("SCORE / স্কোর: %d/%d" % [right, total])
+	app.button(box, "MENU / মেনু", app.show_menu, UI.HOT)
 	if exam:
-		app.label(box, "Passed (practice)" if right * 10 >= total * 9 else "Not passed (90% needed here)", 28)
+		var passed := right * 10 >= total * 9
+		app.label(box, "PASSED (practice)  •  পাস" if passed else "NOT PASSED (90% needed here)  •  ফেল", 32, Color("#6ee7a0") if passed else Color("#ff6b6b"))
 		if index < total:
-			app.label(box, "Unanswered: %d" % (total - index))
+			app.label(box, "Unanswered / উত্তর দেননি: %d" % (total - index))
 	var areas: Array = []
 	for q in wrong:
-		if not TOPICS.get(q[0], q[0]) in areas:
-			areas.append(TOPICS.get(q[0], q[0]))
+		if not q.topic in areas:
+			areas.append(q.topic)
 	if not areas.is_empty():
-		app.label(box, "To improve: " + ", ".join(areas), 26, Color("#ffd166"))
+		app.label(box, "To improve / আরও পড়ুন: " + ", ".join(areas), 26, Color("#ffd166"))
 	for q in wrong:
-		app.label(box, "%s\n%s\n✔ %s\n%s\n%s" % [q[3], BNQ[Q.find(q)], q[4][q[5]][1], WHY[Q.find(q)], q[6]], 22)
+		app.label(box, "%s\n%s\n✔ %s\n%s\n%s" % [q.en, q.bn, q.opts[q.correct].replace("\n", "  •  "), q.why, q.whybn], 22)
 
 func self_test() -> void:
 	if not exam:
+		_book()
+		_topics()
 		_start("", 0)
 	while index < queue.size() - 1:
 		_next()
@@ -251,6 +318,45 @@ class SignView extends Control:
 			"noentry":
 				draw_circle(c, 62, red)
 				draw_rect(Rect2(c - Vector2(42, 11), Vector2(84, 22)), Color.WHITE)
+			"speed50":
+				draw_circle(c, 62, red)
+				draw_circle(c, 49, Color.WHITE)
+				draw_string(ThemeDB.fallback_font, c + Vector2(-27, 17), "50", HORIZONTAL_ALIGNMENT_LEFT, -1, 48, Color.BLACK)
+			"priority":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -64), c + Vector2(64, 0), c + Vector2(0, 64), c + Vector2(-64, 0)]), Color.WHITE)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -47), c + Vector2(47, 0), c + Vector2(0, 47), c + Vector2(-47, 0)]), Color("#f6c700"))
+			"noovertaking":
+				draw_circle(c, 62, red)
+				draw_circle(c, 49, Color.WHITE)
+				for k in [[-24.0, Color("#d62828")], [24.0, Color("#111111")]]:
+					var o := c + Vector2(k[0], 0)
+					draw_rect(Rect2(o + Vector2(-17, -2), Vector2(34, 16)), k[1])
+					draw_rect(Rect2(o + Vector2(-11, -15), Vector2(22, 14)), k[1])
+					for wx in [-10.0, 10.0]:
+						draw_circle(o + Vector2(wx, 16), 5, k[1])
+			"parking", "motorway", "crossing":
+				draw_rect(Rect2(c - Vector2(60, 60), Vector2(120, 120)), blue)
+				if kind == "parking":
+					draw_string(ThemeDB.fallback_font, c + Vector2(-27, 30), "P", HORIZONTAL_ALIGNMENT_LEFT, -1, 86)
+				elif kind == "motorway":
+					for side in [-1.0, 1.0]:
+						draw_colored_polygon(PackedVector2Array([c + Vector2(side * 6, -38), c + Vector2(side * 16, -38), c + Vector2(side * 42, 46), c + Vector2(side * 14, 46)]), Color.WHITE)
+					draw_rect(Rect2(c + Vector2(-48, -20), Vector2(96, 9)), Color.WHITE)
+				else:
+					draw_colored_polygon(PackedVector2Array([c + Vector2(0, -50), c + Vector2(52, 42), c + Vector2(-52, 42)]), Color.WHITE)
+					draw_circle(c + Vector2(2, -18), 8, Color.BLACK)
+					draw_polyline(PackedVector2Array([c + Vector2(2, -10), c + Vector2(-2, 10), c + Vector2(-15, 30)]), Color.BLACK, 6)
+					draw_polyline(PackedVector2Array([c + Vector2(-2, 10), c + Vector2(13, 30)]), Color.BLACK, 6)
+					draw_line(c + Vector2(-14, 4), c + Vector2(15, 2), Color.BLACK, 5)
+					for i in 5:
+						draw_rect(Rect2(c + Vector2(-38 + i * 17, 34), Vector2(9, 5)), Color.BLACK)
+			"level":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -62), c + Vector2(68, 56), c + Vector2(-68, 56)]), red)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -40), c + Vector2(48, 44), c + Vector2(-48, 44)]), Color.WHITE)
+				for y in [6.0, 24.0]:
+					draw_line(c + Vector2(-26, y), c + Vector2(26, y), Color.BLACK, 6)
+				for x in [-18.0, 0.0, 18.0]:
+					draw_line(c + Vector2(x, -4), c + Vector2(x, 36), Color.BLACK, 6)
 			"noparking":
 				draw_circle(c, 62, red)
 				draw_circle(c, 49, blue)

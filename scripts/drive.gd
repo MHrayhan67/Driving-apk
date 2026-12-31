@@ -188,7 +188,7 @@ func _build_world() -> void:
 	var paint := Color("#eeeeea")
 	var cobble := Color("#d9d2c0")
 	var kerb := Color("#a8a397")
-	world.box(Vector3(760, 0.2, 760), Vector3(0, -0.2, 0), Color("#7b9a4a"), World.GRASS)
+	world.box(Vector3(2000, 0.2, 2400), Vector3(0, -0.2, 0), Color("#7b9a4a"), World.GRASS)
 	for i in 3:
 		var c: float = ROADS[i]
 		world.box(Vector3(252, 0.1, 12), Vector3(0, -0.06 + i * 0.001, c), asphalt, World.ASPHALT)
@@ -688,7 +688,7 @@ func penalty(key: String, _weight: int, en: String, bn: String, wait := 4.0) -> 
 	sounds.play("crash" if key in ["hit", "ped_hit"] else "penalty")
 	if key in ["hit", "ped_hit"]:
 		buzz(350)
-	hud.flash("-1  %s\n%s" % [en, bn])
+	hud.mistake(en, bn, score)
 	if score == 0:
 		game_over = true
 		finish.call_deferred()

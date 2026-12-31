@@ -20,7 +20,7 @@ adb emu sensor set acceleration 8.5:4.9:0
 sleep 6
 adb exec-out screencap -p > report/3-tilt-right.png
 adb emu sensor set acceleration 9.81:0:0
-# back to the menu, then theory practice
+# back to the menu, then Europe theory
 adb shell input keyevent KEYCODE_BACK
 sleep 8
 adb shell input tap $((159 * H / 720)) $((H * 174 / 720))

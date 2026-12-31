@@ -1,5 +1,7 @@
 extends Control
 
+const UI := preload("res://scripts/ui.gd")
+
 # All driving controls are drawn here so several fingers can be used at once.
 var drive
 var touches := {}
@@ -8,6 +10,11 @@ var last_touch_angle := 0.0
 var neutral := 0.0
 var message := ""
 var message_time := 0.0
+var fault_en := ""
+var fault_bn := ""
+var fault_points := 0
+var fault_time := 0.0
+const FAULT_SHOW := 5.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -16,6 +23,46 @@ func _ready() -> void:
 func flash(text: String) -> void:
 	message = text
 	message_time = 5.0
+
+# The large card shown the moment a rule is broken.
+func mistake(en: String, bn: String, points: int) -> void:
+	fault_en = en
+	fault_bn = bn
+	fault_points = points
+	fault_time = FAULT_SHOW
+	queue_redraw()
+
+func _draw_mistake() -> void:
+	var font := get_theme_default_font()
+	var age := FAULT_SHOW - fault_time
+	var alpha := clampf(fault_time / 0.4, 0.0, 1.0)
+	var width := minf(700.0, size.x - 500.0)
+	var inner := width - 40.0
+	var en_height := font.get_multiline_string_size(fault_en, HORIZONTAL_ALIGNMENT_CENTER, inner, 25).y
+	var bn_height := font.get_multiline_string_size(fault_bn, HORIZONTAL_ALIGNMENT_CENTER, inner, 25).y
+	var x := clampf((size.x - width) / 2, 362.0, size.x - width - 12)
+	var y := 96.0 - 40.0 * (1.0 - clampf(age / 0.18, 0.0, 1.0))
+	# red flash at the screen edges
+	var glow := clampf(1.0 - age / 0.8, 0.0, 1.0)
+	if glow > 0:
+		draw_rect(Rect2(Vector2.ZERO, size).grow(-7), Color(1, 0.1, 0.15, 0.75 * glow), false, 14)
+	var card := StyleBoxFlat.new()
+	card.bg_color = Color(0.09, 0.03, 0.06, 0.94 * alpha)
+	card.border_color = Color(1.0, 0.27, 0.3, alpha)
+	card.set_border_width_all(3)
+	card.set_corner_radius_all(20)
+	card.shadow_color = Color(1.0, 0.15, 0.2, 0.35 * alpha)
+	card.shadow_size = 18
+	var rect := Rect2(x, y, width, 66 + en_height + bn_height + 26)
+	draw_style_box(card, rect)
+	draw_rect(Rect2(x + 3, y + 3, width - 6, 46), Color(0.75, 0.08, 0.14, alpha))
+	_text(Vector2(x + 20, y + 36), "✘  MISTAKE  •  ভুল হয়েছে", 27, Color(1, 1, 1, alpha))
+	_text(Vector2(x, y + 36), "-1   (%d left)" % fault_points, 27, Color(1, 0.88, 0.4, alpha), width - 20, HORIZONTAL_ALIGNMENT_RIGHT)
+	var top := y + 62.0
+	draw_multiline_string(font, Vector2(x + 20, top + font.get_ascent(25)), fault_en, HORIZONTAL_ALIGNMENT_CENTER, inner, 25, -1, Color(1, 1, 1, alpha))
+	top += en_height + 10
+	draw_multiline_string(font, Vector2(x + 20, top + font.get_ascent(25)), fault_bn, HORIZONTAL_ALIGNMENT_CENTER, inner, 25, -1, Color(1, 0.82, 0.4, alpha))
+	draw_rect(Rect2(x + 16, rect.end.y - 9, (width - 32) * fault_time / FAULT_SHOW, 4), Color(1, 0.35, 0.38, alpha))
 
 static func roll_of(g: Vector3) -> float:
 	return atan2(g.x, Vector2(g.y, g.z).length())
@@ -136,6 +183,8 @@ func _process(delta: float) -> void:
 	drive.throttle = move_toward(drive.throttle, 1.0 if "accel" in held else 0.0, delta * 2.5)
 	drive.brake = move_toward(drive.brake, 1.0 if "brake" in held else 0.0, delta * 5.0)
 	message_time -= delta
+	if not drive.paused:
+		fault_time -= delta
 	queue_redraw()
 
 func _text(pos: Vector2, text: String, font_size := 22, color := Color.WHITE, width := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
@@ -144,19 +193,7 @@ func _text(pos: Vector2, text: String, font_size := 22, color := Color.WHITE, wi
 var styles := {}
 
 func _button(rect: Rect2, text: String, color: Color, font_size := 24) -> void:
-	var key := color.to_html()
-	if not styles.has(key):
-		var style := StyleBoxFlat.new()
-		style.bg_color = color
-		style.border_color = Color(color.lightened(0.55), 0.95)
-		style.set_border_width_all(2)
-		style.border_width_bottom = 5
-		style.set_corner_radius_all(16)
-		style.shadow_color = Color(0, 0, 0, 0.35)
-		style.shadow_size = 6
-		styles[key] = style
-	draw_style_box(styles[key], rect)
-	draw_rect(Rect2(rect.position + Vector2(10, 5), Vector2(rect.size.x - 20, minf(14.0, rect.size.y * 0.18))), Color(1, 1, 1, 0.09))
+	UI.paint(self, rect, color, false)
 	_text(Vector2(rect.position.x, rect.get_center().y + font_size * 0.35), text, font_size, Color.WHITE, rect.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw() -> void:
@@ -220,7 +257,9 @@ func _draw() -> void:
 	_text(Vector2(30, 148), "Points %d    %.2f km" % [drive.score, drive.distance / 1000.0], 22, Color("#5ff2a8"))
 	_text(Vector2(30, 176), "Fuel %d%%  Engine %s  Light %s" % [int(drive.fuel), "ON" if drive.engine else "OFF", "ON" if drive.lights else "OFF"], 18)
 
-	if message_time > 0:
+	if fault_time > 0:
+		_draw_mistake()
+	elif message_time > 0:
 		var x := 362.0
 		var width := maxf(300.0, size.x - x - 20)
 		var font := get_theme_default_font()
