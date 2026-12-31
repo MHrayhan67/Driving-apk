@@ -44,7 +44,7 @@ static func dress(b: Button, color: Color, shine := false) -> void:
 	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
 	b.add_theme_constant_override("outline_size", 5)
 	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.85))
-	var skin := Skin.new()
+	var skin := Gloss.new()
 	skin.color = color
 	skin.shine = shine
 	b.add_child(skin)
@@ -55,7 +55,7 @@ static func dress(b: Button, color: Color, shine := false) -> void:
 		b.create_tween().tween_property(b, "scale", Vector2(0.96, 0.96), 0.07))
 	b.button_up.connect(func(): b.create_tween().tween_property(b, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK))
 
-class Skin extends Control:
+class Gloss extends Control:
 	var color := Color.GRAY
 	var shine := false
 	var t := 0.0
@@ -74,7 +74,7 @@ class Skin extends Control:
 	func _draw() -> void:
 		var b := get_parent() as Button
 		var rect := Rect2(Vector2.ZERO, size)
-		paint(self, rect, b.get_meta("tint", color), b.button_pressed or b.get_draw_mode() == BaseButton.DRAW_PRESSED)
+		load("res://scripts/ui.gd").paint(self, rect, b.get_meta("tint", color), b.button_pressed or b.get_draw_mode() == BaseButton.DRAW_PRESSED)
 		if shine and t < 0.8:
 			var x := lerpf(10.0, size.x - 60.0, t / 0.8)
 			draw_colored_polygon(PackedVector2Array([Vector2(x + 22, 4), Vector2(x + 48, 4), Vector2(x + 26, size.y - 4), Vector2(x, size.y - 4)]), Color(1, 1, 1, 0.11))
@@ -112,7 +112,7 @@ class Switch extends Control:
 		draw_string(font, Vector2(4, 30), title, HORIZONTAL_ALIGNMENT_LEFT, size.x - 130, 25)
 		draw_string(font, Vector2(4, 60), subtitle, HORIZONTAL_ALIGNMENT_LEFT, size.x - 130, 19, Color("#8ba0bf"))
 		var track := Rect2(size.x - 112, 14, 106, 46)
-		paint(self, track, Color("#26324a").lerp(Color("#0fa968"), knob), true)
+		load("res://scripts/ui.gd").paint(self, track, Color("#26324a").lerp(Color("#0fa968"), knob), true)
 		var c := Vector2(track.position.x + 25 + knob * 56, track.get_center().y)
 		draw_circle(c + Vector2(0, 3), 21, Color(0, 0, 0, 0.35))
 		draw_circle(c, 21, Color("#c9d6e8"))
